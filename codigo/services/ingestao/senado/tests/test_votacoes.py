@@ -175,5 +175,38 @@ class TestJanelaLimiteUmAno(unittest.TestCase):
         self.assertEqual(len(r.bronze), 1)
 
 
+class TestResultadoAusenteNaFonte(unittest.TestCase):
+    """Fonte omite resultado/placar em votações abertas de 2018/2019, mas publica
+    os votos nominais. A votação entra com resultado NULL (não inventado)."""
+
+    def _sem_resultado(self, **extra):
+        v = _votacao(votos=[_voto(10, "Sim")])
+        v.pop("resultadoVotacao")
+        for k in ("totalVotosSim", "totalVotosNao", "totalVotosAbstencao"):
+            v[k] = None
+        v.update(extra)
+        return v
+
+    def test_sem_resultado_entra_com_null_e_mantem_votos(self):
+        r = rodada_votacoes_senado(ClienteFake([self._sem_resultado()]),
+                                   data_inicio="2018-02-01", data_fim="2018-02-28",
+                                   canario_validado=True, linha_base=None,
+                                   lookup=lambda s, i: f"P-{i}")
+        self.assertEqual(len(r.votacoes_prata.aprovados), 1)
+        self.assertIsNone(r.votacoes_prata.aprovados[0]["resultado"])
+        self.assertIsNone(r.votacoes_prata.aprovados[0]["sim"])
+        self.assertEqual(len(r.nominais["6883"]), 1)
+
+    def test_sem_titulo_continua_recusada(self):
+        # Recusa do caso oposto: relaxar resultado não abre a porta a lixo.
+        v = self._sem_resultado(descricaoVotacao=None, identificacao=None)
+        r = rodada_votacoes_senado(ClienteFake([v]),
+                                   data_inicio="2018-02-01", data_fim="2018-02-28",
+                                   canario_validado=True, linha_base=None,
+                                   lookup=lambda s, i: f"P-{i}")
+        self.assertEqual(r.votacoes_prata.aprovados, [])
+        self.assertEqual(len(r.votacoes_prata.quarentena), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

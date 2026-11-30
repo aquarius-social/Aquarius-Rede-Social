@@ -177,11 +177,15 @@ def transformar_votacao_senado(payload: dict) -> dict:
     }
 
 
+# `resultado` NÃO é obrigatório (alinhado à Câmara e à migration 0004, que o
+# tornou nulável): a fonte omite resultado e placar de algumas votações abertas
+# de 2018/2019 — e ainda assim publica os 81 votos nominais (ex.: PDS 4/2018,
+# intervenção federal no RJ). Exigir o campo mandava a votação inteira, com os
+# votos, à quarentena: "ausência concluída" (§21). Fica NULL — nunca inventado.
 VERIFICADORES_VOTACAO_SENADO = [
     campo_obrigatorio("id_fonte"),
     campo_obrigatorio("titulo"),
     campo_obrigatorio("data_hora"),
-    campo_obrigatorio("resultado"),
 ]
 
 
