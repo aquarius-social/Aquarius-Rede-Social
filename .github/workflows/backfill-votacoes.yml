@@ -24,6 +24,11 @@ on:
         description: 'Anos (array JSON). Ex: ["2025"]'
         type: string
         default: '["2018","2019","2021","2022","2023","2025"]'
+      fatias:
+        description: 'Fatias do ano (1, 2, 4, 12). Cada fatia GRAVA ao terminar — use 4+ para a Câmara (ano pesado não estoura as 6h e perde tudo).'
+        type: choice
+        options: ['1', '2', '4', '6', '12']
+        default: '1'
 
 concurrency:
   group: backfill-votacoes-${{ github.event.inputs.casa }}
@@ -57,6 +62,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
           AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
+          AQUARIUS_BACKFILL_FATIAS: ${{ github.event.inputs.fatias }}
           AQUARIUS_VOTACOES: '1'
           AQUARIUS_SENADO: ${{ github.event.inputs.casa == 'senado' && '1' || '0' }}
           AQUARIUS_VOTACOES_CAMARA: ${{ github.event.inputs.casa == 'camara' && '1' || '0' }}

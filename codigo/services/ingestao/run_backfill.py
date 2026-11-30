@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import os
 import traceback
-from datetime import date
+from datetime import date, timedelta
 
 from env_local import carregar_env
 from orquestracao.orquestrador import ingerir
@@ -51,12 +51,34 @@ def legislatura_do_ano(ano: int) -> int:
     return 57
 
 
+def janelas_do_ano(ano: int, fatias: int = 1) -> list[tuple[date, int]]:
+    """Divide um ano em `fatias` janelas (ate, dias) consecutivas, sem buraco.
+
+    fatias=1 preserva o comportamento histórico (366 dias até 31/dez). Com mais
+    fatias, cada pedaço GRAVA ao terminar — um ano pesado (ex.: votações da
+    Câmara 2025, ~16 mil chamadas, que só gravavam no fim e estouravam as 6h do
+    runner) não perde tudo se o job cair no meio."""
+    if fatias == 1:
+        return [(date(ano, 12, 31), 366)]
+    if fatias not in (2, 3, 4, 6, 12):
+        raise ValueError(f"fatias deve dividir 12 meses: {fatias}")
+    passo = 12 // fatias
+    out: list[tuple[date, int]] = []
+    for i in range(fatias):
+        ini = date(ano, 1 + i * passo, 1)
+        mes_fim = (i + 1) * passo
+        fim = (date(ano + 1, 1, 1) if mes_fim == 12 else date(ano, mes_fim + 1, 1)) - timedelta(days=1)
+        out.append((fim, (fim - ini).days))   # JanelaMovel: [fim - dias, fim]
+    return out
+
+
 def main() -> None:
     carregar_env()  # segredos do .env local (padrão); não sobrescreve o ambiente
     url = os.environ["SUPABASE_URL"]
     key = os.environ["SUPABASE_SERVICE_KEY"]
     inicio = int(os.environ.get("AQUARIUS_BACKFILL_INICIO", "2018"))
     fim = int(os.environ.get("AQUARIUS_BACKFILL_FIM", "2026"))
+    fatias = int(os.environ.get("AQUARIUS_BACKFILL_FATIAS", "1"))
 
     http = ClienteHttpUrllib()
     banco = criar_banco_supabase(url, key)
@@ -85,51 +107,52 @@ def main() -> None:
           "Ctrl+C pausa; rerodar continua (idempotente). ===")
 
     for ano in range(inicio, fim + 1):
-        leg = legislatura_do_ano(ano)
-        print(f"\n>>> Ano {ano} (legislatura {leg}) — ingerindo...", flush=True)
-        try:
-            r = ingerir(
-                http, banco,
-                ate=date(ano, 12, 31),
-                janela=JanelaMovel(dias=366),
-                id_legislatura=leg,
-                legislatura_senado=leg,
-                enriquecer_deputados=_flag("AQUARIUS_ENRIQUECER"),
-                coletar_historico=_flag("AQUARIUS_HISTORICO"),
-                coletar_despesas=_flag("AQUARIUS_DESPESAS"),
-                ano_despesas=ano,
-                cliente_transparencia=cliente_transp,
-                anos_emendas=[ano],
-                coletar_senado=_flag("AQUARIUS_SENADO"),
-                coletar_despesas_senado=_flag("AQUARIUS_CEAPS"),
-                coletar_discursos=_flag("AQUARIUS_DISCURSOS"),
-                coletar_eventos=_flag("AQUARIUS_EVENTOS"),
-                persistir_bronze=_flag("AQUARIUS_BRONZE"),
-                coletar_proposicoes=_flag("AQUARIUS_PROPOSICOES"),
-                coletar_votacoes=_flag("AQUARIUS_VOTACOES"),
-                coletar_votacoes_camara=_flag("AQUARIUS_VOTACOES_CAMARA"),
-                coletar_tramitacoes=_flag("AQUARIUS_TRAMITACOES"),
-                baixar_ceaps=baixar_ceaps_urllib,
-                anos_ceaps=[ano],
-                abrir_mapa_autores=abrir_mapa_padrao,
-            )
-            print(
-                f"    OK {ano}: perfis={r.perfis_salvos} "
-                f"proposicoes={r.proposicoes_salvas} votos={r.votos_salvos} "
-                f"despesas={r.despesas_salvas} discursos={r.discursos_salvos} "
-                f"eventos={r.eventos_salvos} emendas={r.emendas_salvas} "
-                f"autores_nome={r.autores_emenda_por_nome} "
-                f"materias_sen={r.materias_senado_salvas} "
-                f"votacoes={r.votacoes_salvas} votacoes_sen={r.votacoes_senado_salvas} "
-                f"votos_sen={r.votos_senado_salvos} despesas_sen={r.despesas_senado_salvas} "
-                f"bronze={r.bronze_salvo}",
-                flush=True)
-        except KeyboardInterrupt:
-            print(f"\n[pausado no ano {ano}. Rerodar continua daqui.]")
-            raise
-        except Exception:  # noqa: BLE001 — um ano que falha não derruba o backfill
-            print(f"    ERRO no ano {ano} — pulando (reveja depois):")
-            traceback.print_exc()
+        for ate_fatia, dias_fatia in janelas_do_ano(ano, fatias):
+            leg = legislatura_do_ano(ano)
+            print(f"\n>>> Ano {ano} (legislatura {leg}) até {ate_fatia} — ingerindo...", flush=True)
+            try:
+                r = ingerir(
+                    http, banco,
+                    ate=ate_fatia,
+                    janela=JanelaMovel(dias=dias_fatia),
+                    id_legislatura=leg,
+                    legislatura_senado=leg,
+                    enriquecer_deputados=_flag("AQUARIUS_ENRIQUECER"),
+                    coletar_historico=_flag("AQUARIUS_HISTORICO"),
+                    coletar_despesas=_flag("AQUARIUS_DESPESAS"),
+                    ano_despesas=ano,
+                    cliente_transparencia=cliente_transp,
+                    anos_emendas=[ano],
+                    coletar_senado=_flag("AQUARIUS_SENADO"),
+                    coletar_despesas_senado=_flag("AQUARIUS_CEAPS"),
+                    coletar_discursos=_flag("AQUARIUS_DISCURSOS"),
+                    coletar_eventos=_flag("AQUARIUS_EVENTOS"),
+                    persistir_bronze=_flag("AQUARIUS_BRONZE"),
+                    coletar_proposicoes=_flag("AQUARIUS_PROPOSICOES"),
+                    coletar_votacoes=_flag("AQUARIUS_VOTACOES"),
+                    coletar_votacoes_camara=_flag("AQUARIUS_VOTACOES_CAMARA"),
+                    coletar_tramitacoes=_flag("AQUARIUS_TRAMITACOES"),
+                    baixar_ceaps=baixar_ceaps_urllib,
+                    anos_ceaps=[ano],
+                    abrir_mapa_autores=abrir_mapa_padrao,
+                )
+                print(
+                    f"    OK {ano}: perfis={r.perfis_salvos} "
+                    f"proposicoes={r.proposicoes_salvas} votos={r.votos_salvos} "
+                    f"despesas={r.despesas_salvas} discursos={r.discursos_salvos} "
+                    f"eventos={r.eventos_salvos} emendas={r.emendas_salvas} "
+                    f"autores_nome={r.autores_emenda_por_nome} "
+                    f"materias_sen={r.materias_senado_salvas} "
+                    f"votacoes={r.votacoes_salvas} votacoes_sen={r.votacoes_senado_salvas} "
+                    f"votos_sen={r.votos_senado_salvos} despesas_sen={r.despesas_senado_salvas} "
+                    f"bronze={r.bronze_salvo}",
+                    flush=True)
+            except KeyboardInterrupt:
+                print(f"\n[pausado no ano {ano}. Rerodar continua daqui.]")
+                raise
+            except Exception:  # noqa: BLE001 — um ano que falha não derruba o backfill
+                print(f"    ERRO no ano {ano} — pulando (reveja depois):")
+                traceback.print_exc()
 
     print("\n=== BACKFILL concluído ===")
 
