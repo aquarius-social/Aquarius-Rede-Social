@@ -20,7 +20,7 @@ Atualização: 2026-11-30.
   "rodar a 0018" abaixo está desatualizado.
 - **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
   aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
-- **Testes hoje:** ingestão **357** + Prometeus **32** (não 345 + 29).
+- **Testes hoje:** ingestão **357** + Prometeus **37** (não 345 + 29).
 - **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
   provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
 - **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
@@ -229,17 +229,27 @@ Plano fechado em sub-etapas (detalhe na `PLANO.md`). **Arquitetura travada:**
   `servidor_mcp.py` é a interface MCP reutilizável externa. Trocar o agente para o cliente MCP é
   um adaptador fino, se um dia forem separados.
 
-### O que falta pra ligar o Prometeus ao vivo (a fazer **pelo dev**)
+### O que falta pra ligar o Prometeus ao vivo (preparado 2026-11-30 — NÃO depende mais do PC do dev)
 
-1. **Instalar o `gcloud`** no PC do dev + `gcloud init` (login + escolher o projeto
-   `aquarius-prometeus`).
-2. **Deploy no GCP Cloud Run** (`gcloud run deploy` a partir de `codigo/services/prometeus/`,
-   sem GitHub — evita Actions). Env já conhecidos: `SUPABASE_URL` + `SUPABASE_ANON_KEY` (seguros,
-   protegidos por RLS).
-3. **Colar a chave da Anthropic** (`ANTHROPIC_API_KEY`) no campo **Variáveis** do painel do
-   Cloud Run — nunca no chat nem no comando.
-4. Setar `EXPO_PUBLIC_PROMETEUS_URL` (app: env na Vercel + `.env` local) pra URL do Cloud Run.
-5. **Teste ao vivo** do chat com pergunta real (dado + fonte).
+Roda no **Cloud Shell** (console.cloud.google.com → ícone `>_`; já logado, já tem `gcloud`):
+
+```
+git clone https://github.com/aquarius-social/Aquarius-Rede-Social.git
+cd Aquarius-Rede-Social/codigo/services/prometeus
+bash deploy.sh
+```
+
+O `deploy.sh` ativa as APIs, pede a chave da Anthropic **uma vez** com `read -s` (não aparece
+na tela, vai para o **Secret Manager** — nunca env em texto, comando ou chat), publica em
+`southamerica-east1` com `max-instances 2`, e faz um teste ao vivo (`/saude` + uma pergunta real).
+Depois: setar `EXPO_PUBLIC_PROMETEUS_URL` na Vercel (projeto do app) e redeploy.
+
+**Robustez adicionada (2026-11-30):** o par de fall-back Sonnet 5 → Opus 4.8 não está entre os
+pares documentados pela Anthropic; se a API recusar (400), o `ModeloClaude` agora segue SEM o
+fall-back em vez de derrubar o chat. Modelo e fall-back trocáveis por env
+(`PROMETEUS_MODELO`, `PROMETEUS_MODELO_FALLBACK`) sem novo deploy de código. Pergunta limitada a
+1.000 caracteres (endpoint público = custo). **Decisão em aberto:** Sonnet 5.5 (`claude-sonnet-5-5`)
+saiu com o MESMO preço do Sonnet 5 e fall-back documentado — trocar é 1 env var.
 
 ## 5. Deploys (o que está no ar)
 
