@@ -122,5 +122,58 @@ class TestRodada(unittest.TestCase):
         self.assertEqual(r.votacoes_prata.aprovados, [])
 
 
+class ClienteLimiteUmAno:
+    """Imita a fonte real: HTTP 400 se o período passa de 1 ano (365 dias
+    entre as datas). Registra cada janela pedida."""
+    def __init__(self, por_janela=None):
+        self.chamadas = []
+        self._por_janela = por_janela or (lambda ini, fim: [])
+    def get(self, url, params=None):
+        from datetime import date
+        ini = date.fromisoformat(params["dataInicio"])
+        fim = date.fromisoformat(params["dataFim"])
+        self.chamadas.append((ini, fim))
+        if (fim - ini).days > 365:
+            return _Resp(400, {"detail": "Limite o período a 1 ano"})
+        return _Resp(200, self._por_janela(ini, fim))
+
+
+class TestJanelaLimiteUmAno(unittest.TestCase):
+    """Regressão: o backfill pede 366 dias terminando em 31/dez (30/dez→31/dez),
+    que a fonte recusa nos anos não bissextos — zerava o Senado em silêncio."""
+
+    def _rodar(self, cli, ini, fim):
+        return rodada_votacoes_senado(cli, data_inicio=ini, data_fim=fim,
+                                      canario_validado=True, linha_base=None,
+                                      lookup=lambda s, i: f"P-{i}")
+
+    def test_janela_do_backfill_e_fatiada_e_aceita(self):
+        def por_janela(ini, fim):
+            # uma votação por pedaço, com id derivado da data de início
+            return [_votacao(idf=int(ini.strftime("%Y%m%d")))]
+        cli = ClienteLimiteUmAno(por_janela)
+        r = self._rodar(cli, "2018-12-30", "2019-12-31")
+        self.assertIs(r.estado, EstadoContrato.OK)
+        self.assertGreaterEqual(len(cli.chamadas), 2)
+        for ini, fim in cli.chamadas:
+            self.assertLessEqual((fim - ini).days, 365)
+        # cobre a janela inteira, sem buraco
+        self.assertEqual(str(cli.chamadas[0][0]), "2018-12-30")
+        self.assertEqual(str(cli.chamadas[-1][1]), "2019-12-31")
+        self.assertEqual(len(r.votacoes_prata.aprovados), len(cli.chamadas))
+
+    def test_fonte_recusa_periodo_maior_que_um_ano(self):
+        # O fake RECUSA de fato (a verificação não é sempre-passa, §5.2): uma
+        # chamada única de 366 dias devolve 400.
+        cli = ClienteLimiteUmAno()
+        resp = cli.get(URL, params={"dataInicio": "2018-12-30", "dataFim": "2019-12-31"})
+        self.assertEqual(resp.status, 400)
+
+    def test_mesma_votacao_em_dois_pedacos_nao_duplica(self):
+        cli = ClienteLimiteUmAno(lambda ini, fim: [_votacao(idf=7000)])
+        r = self._rodar(cli, "2023-01-01", "2023-12-31")
+        self.assertEqual(len(r.bronze), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -5,7 +5,52 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-09-23.
+Atualização: 2026-11-30.
+
+## ⚠️ Correções de 2026-11-30 (auditoria de acessos — prevalecem sobre o texto abaixo)
+
+- **Vercel estava SEM deploy desde 12/ago** (`1861d90`). Causa: a transferência do repo para a
+  org `aquarius-social` quebrou o vínculo Git da Vercel (os projetos apontavam para
+  `vgmoura23-cell/Aquarius-Rede-Social`). O app no ar **não tinha** o chat ligado ao Prometeus
+  (`ae0019f`) — conferido no bundle servido. Os dados apareciam atualizados porque o app lê o
+  Supabase ao vivo. **Vínculo refeito em 2026-11-30** (os 2 projetos → `aquarius-social/...`).
+- **Ingestão agendada PARADA desde 25/nov:** o GitHub desativou o workflow "Ingestão da Câmara"
+  por inatividade (`disabled_inactivity` — 60 dias sem commit no repo). Precisa ser religado.
+- **Migration `0018_follows` JÁ está aplicada** (tabela `follows` existe no banco) — o item
+  "rodar a 0018" abaixo está desatualizado.
+- **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
+  aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
+- **Testes hoje:** ingestão **355** + Prometeus **32** (não 345 + 29).
+- **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
+  provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
+- **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
+  `1aac6bf` — o app no ar agora inclui o chat do Prometeus (`ae0019f`). Workflow de ingestão
+  reativado (`active`); a próxima rodada agendada recompõe os dias perdidos.
+- **Lacunas de dado 2018–2026 (auditoria no banco, 2026-11-30)** — contradizem o "completo" abaixo:
+  - **Votações do Senado:** só existem 2020 (193), 2024 (95), 2026 (25). Faltam 2018, 2019,
+    2021, 2022, 2023, 2025 (votações + votos nominais). O coletor existe (`senado/votacoes.py`);
+    nunca rodou histórico.
+  - **Votos nominais da Câmara 2025: ZERO** (há 8.271 votações de 2025, nenhum voto nominal).
+  - **Presença parada desde 2026-09-03** (última sessão) — não está na ingestão incremental.
+  - **Matérias do Senado 2018: 21** (outros anos ~1.100–2.300) → tramitação Senado 2018 = 95.
+  - **Câmara 2018 mais fina** (proposições 1.949, votações 3.942) — ano eleitoral explica
+    parte; não verificado contra a fonte.
+  - **Emendas 2018: 2.248** (2019: 7.428) e **2023: 3.689** — suspeito, não verificado contra o
+    Portal da Transparência.
+  - **Votações Câmara 2020: 1.470** (top-up opcional já conhecido).
+  - **CAUSA do Senado (achada 2026-11-30):** a fonte `/votacao` recusa período > 1 ano (HTTP 400)
+    e o backfill pedia 366 dias (30/dez→31/dez); só os anos bissextos (2020, 2024) passavam. O
+    400 virava FALHA de contrato descartada em silêncio. **Corrigido** (`senado/votacoes.py`
+    fatia em 180 dias; teste que recusa >1 ano). Validado ao vivo: 2018=112, 2019=133, 2021=225,
+    2022=169, 2023=141, 2025=128 votações. Reposição via workflow novo `backfill-votacoes.yml`
+    (casa=senado, depois casa=camara anos=["2025"]) — **precisa estar no `main` para disparar**.
+  - **Presença** agora roda em toda rodada do `ingestao.yml` (ano corrente; completo +ano anterior).
+  - **Câmara 2018 NÃO é lacuna:** fonte tem 1.957 proposições dos tipos ingeridos; temos 1.949.
+  - **BUG NOVO: zero Medidas Provisórias no banco.** `TIPOS_SUPORTADOS` espera `MP`, a Câmara
+    publica `MPV` (52 só em 2023). Pendente: mapear MPV→MP + reprocessar proposições.
+  - Emendas 2018/2023: ainda não conferidas (exige chave da API da Transparência).
+- **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
+  `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
 
 ## Resumo executivo
 

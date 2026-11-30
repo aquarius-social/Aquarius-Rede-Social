@@ -1,0 +1,88 @@
+name: Backfill de votações (por casa)
+
+# Reprocessa SÓ as votações + votos nominais de uma casa, ano a ano, em paralelo.
+# Criado na auditoria de 2026-11-30, que achou:
+#   • Senado: votações de 2018/19/21/22/23/25 ZERADAS — a fonte /votacao recusa
+#     período > 1 ano (HTTP 400) e o backfill pedia 366 dias; o erro virava FALHA
+#     de contrato e era descartado em silêncio. Corrigido em senado/votacoes.py
+#     (janela fatiada). Este workflow repõe os anos perdidos.
+#   • Câmara: votos nominais de 2025 ZERADOS (o job de 2025 estourou o tempo
+#     depois de gravar as votações e antes dos votos).
+#
+# Liga só o necessário: perfis/senadores (para resolver o voto ao perfil) e as
+# votações da casa escolhida. Proposições, discursos, eventos, tramitações,
+# dinheiro e bronze ficam DESLIGADOS. Idempotente (upsert) — pode redisparar.
+on:
+  workflow_dispatch:
+    inputs:
+      casa:
+        description: 'Casa a reprocessar'
+        type: choice
+        options: ['senado', 'camara']
+        default: 'senado'
+      anos:
+        description: 'Anos (array JSON). Ex: ["2025"]'
+        type: string
+        default: '["2018","2019","2021","2022","2023","2025"]'
+
+concurrency:
+  group: backfill-votacoes-${{ github.event.inputs.casa }}
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Votações ${{ github.event.inputs.casa }} ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      # Câmara rate-limita por IP de runner sob volume: 1 ano por vez.
+      max-parallel: ${{ github.event.inputs.casa == 'camara' && 1 || 6 }}
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos) }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+
+      - name: Votações ${{ github.event.inputs.casa }} ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
+          AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
+          AQUARIUS_VOTACOES: '1'
+          AQUARIUS_SENADO: ${{ github.event.inputs.casa == 'senado' && '1' || '0' }}
+          AQUARIUS_VOTACOES_CAMARA: ${{ github.event.inputs.casa == 'camara' && '1' || '0' }}
+          AQUARIUS_PROPOSICOES: '0'
+          AQUARIUS_DISCURSOS: '0'
+          AQUARIUS_EVENTOS: '0'
+          AQUARIUS_TRAMITACOES: '0'
+          AQUARIUS_DESPESAS: '0'
+          AQUARIUS_CEAPS: '0'
+          AQUARIUS_BRONZE: '0'
+          AQUARIUS_ENRIQUECER: '0'
+          AQUARIUS_HISTORICO: '0'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."
+            exit 1
+          fi
+          python run_backfill.py | tee saida.log
+          # Ano que falhou não pode passar verde em silêncio (foi assim que o
+          # Senado ficou zerado por meses).
+          if grep -q "ERRO no ano" saida.log; then exit 1; fi
+          # FALHA de contrato não levanta exceção — zero votações num ano
+          # legislativo inteiro é sinal de falha, não de recesso.
+          if [ "${{ github.event.inputs.casa }}" = "senado" ] && grep -q "votacoes_sen=0 " saida.log; then
+            echo "::error::Nenhuma votação do Senado gravada em ${{ matrix.ano }}"; exit 1
+          fi
+          if [ "${{ github.event.inputs.casa }}" = "camara" ] && grep -q " votos=0 " saida.log; then
+            echo "::error::Nenhum voto nominal da Câmara gravado em ${{ matrix.ano }}"; exit 1
+          fi

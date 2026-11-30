@@ -200,6 +200,11 @@ def ingerir(
     persistir_bronze: bool = True,
     coletar_proposicoes: bool = True,
     coletar_votacoes: bool = True,
+    # Sub-flag: desliga SÓ as votações da Câmara, mantendo as do Senado (que
+    # seguem o gate `coletar_senado and coletar_votacoes`). Permite reprocessar o
+    # Senado sem re-churnar a Câmara (API que rate-limita o runner). Default
+    # LIGADO preserva o comportamento existente.
+    coletar_votacoes_camara: bool = True,
     # Tramitações são a cauda CARA: uma chamada de API por proposição/matéria
     # aprovada (~14,7h para um ano da Câmara). Desacopladas por flag para o
     # backfill de atividade caber num job de nuvem (<6h); rodam numa passada
@@ -639,7 +644,7 @@ def ingerir(
     votacoes_salvas = 0
     votos_salvos = 0
     vot = None
-    if coletar_votacoes:
+    if coletar_votacoes and coletar_votacoes_camara:
         inicio, fim = janela.intervalo(ate)
         vot = rodada_votacoes(
             cliente_http,
