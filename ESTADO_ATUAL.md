@@ -5,7 +5,26 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-09-23.
+Atualização: 2026-11-30.
+
+## ⚠️ Correções de 2026-11-30 (auditoria de acessos — prevalecem sobre o texto abaixo)
+
+- **Vercel estava SEM deploy desde 12/ago** (`1861d90`). Causa: a transferência do repo para a
+  org `aquarius-social` quebrou o vínculo Git da Vercel (os projetos apontavam para
+  `vgmoura23-cell/Aquarius-Rede-Social`). O app no ar **não tinha** o chat ligado ao Prometeus
+  (`ae0019f`) — conferido no bundle servido. Os dados apareciam atualizados porque o app lê o
+  Supabase ao vivo. **Vínculo refeito em 2026-11-30** (os 2 projetos → `aquarius-social/...`).
+- **Ingestão agendada PARADA desde 25/nov:** o GitHub desativou o workflow "Ingestão da Câmara"
+  por inatividade (`disabled_inactivity` — 60 dias sem commit no repo). Precisa ser religado.
+- **Migration `0018_follows` JÁ está aplicada** (tabela `follows` existe no banco) — o item
+  "rodar a 0018" abaixo está desatualizado.
+- **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
+  aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
+- **Testes hoje:** ingestão **350** + Prometeus **32** (não 345 + 29).
+- **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
+  provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
+- **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
+  `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
 
 ## Resumo executivo
 
