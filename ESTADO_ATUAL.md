@@ -20,7 +20,7 @@ Atualização: 2026-11-30.
   "rodar a 0018" abaixo está desatualizado.
 - **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
   aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
-- **Testes hoje:** ingestão **350** + Prometeus **32** (não 345 + 29).
+- **Testes hoje:** ingestão **355** + Prometeus **32** (não 345 + 29).
 - **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
   provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
 - **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
@@ -38,6 +38,17 @@ Atualização: 2026-11-30.
   - **Emendas 2018: 2.248** (2019: 7.428) e **2023: 3.689** — suspeito, não verificado contra o
     Portal da Transparência.
   - **Votações Câmara 2020: 1.470** (top-up opcional já conhecido).
+  - **CAUSA do Senado (achada 2026-11-30):** a fonte `/votacao` recusa período > 1 ano (HTTP 400)
+    e o backfill pedia 366 dias (30/dez→31/dez); só os anos bissextos (2020, 2024) passavam. O
+    400 virava FALHA de contrato descartada em silêncio. **Corrigido** (`senado/votacoes.py`
+    fatia em 180 dias; teste que recusa >1 ano). Validado ao vivo: 2018=112, 2019=133, 2021=225,
+    2022=169, 2023=141, 2025=128 votações. Reposição via workflow novo `backfill-votacoes.yml`
+    (casa=senado, depois casa=camara anos=["2025"]) — **precisa estar no `main` para disparar**.
+  - **Presença** agora roda em toda rodada do `ingestao.yml` (ano corrente; completo +ano anterior).
+  - **Câmara 2018 NÃO é lacuna:** fonte tem 1.957 proposições dos tipos ingeridos; temos 1.949.
+  - **BUG NOVO: zero Medidas Provisórias no banco.** `TIPOS_SUPORTADOS` espera `MP`, a Câmara
+    publica `MPV` (52 só em 2023). Pendente: mapear MPV→MP + reprocessar proposições.
+  - Emendas 2018/2023: ainda não conferidas (exige chave da API da Transparência).
 - **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
   `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
 

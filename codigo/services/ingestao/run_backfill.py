@@ -107,6 +107,7 @@ def main() -> None:
                 persistir_bronze=_flag("AQUARIUS_BRONZE"),
                 coletar_proposicoes=_flag("AQUARIUS_PROPOSICOES"),
                 coletar_votacoes=_flag("AQUARIUS_VOTACOES"),
+                coletar_votacoes_camara=_flag("AQUARIUS_VOTACOES_CAMARA"),
                 coletar_tramitacoes=_flag("AQUARIUS_TRAMITACOES"),
                 baixar_ceaps=baixar_ceaps_urllib,
                 anos_ceaps=[ano],
@@ -119,6 +120,7 @@ def main() -> None:
                 f"eventos={r.eventos_salvos} emendas={r.emendas_salvas} "
                 f"autores_nome={r.autores_emenda_por_nome} "
                 f"materias_sen={r.materias_senado_salvas} "
+                f"votacoes={r.votacoes_salvas} votacoes_sen={r.votacoes_senado_salvas} "
                 f"votos_sen={r.votos_senado_salvos} despesas_sen={r.despesas_senado_salvas} "
                 f"bronze={r.bronze_salvo}",
                 flush=True)

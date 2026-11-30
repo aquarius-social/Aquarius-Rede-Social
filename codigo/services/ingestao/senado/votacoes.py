@@ -23,6 +23,7 @@ Disciplinas honradas:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Callable
 
 # Reusa o alvo de persistência de voto (mesma tabela voto_nominal).
@@ -39,11 +40,19 @@ from pipeline.coletor import (
     ErroFalha,
     ErroInstabilidade,
     PoliticaRetry,
+    fatiar_periodo,
     obter_com_retry,
 )
 
 FONTE = "senado.votacoes"
 BASE = "https://legis.senado.leg.br/dadosabertos"
+
+# A fonte /votacao recusa período maior que 1 ano com HTTP 400 ("Limite o
+# período a 1 ano", verificado ao vivo em 2026-11-30). O backfill pede 366 dias
+# terminando em 31/dez — 1 dia a mais que o limite nos anos não bissextos, o que
+# zerou as votações do Senado de 2018/19/21/22/23/25 em silêncio (FALHA no
+# contrato). Fatiar em pedaços bem abaixo do limite elimina a borda.
+MAX_JANELA_SENADO_VOTACAO_DIAS = 180
 
 CAMPOS_CRITICOS_VOTACAO_SENADO = frozenset({
     "codigoSessaoVotacao", "dataSessao", "descricaoVotacao", "resultadoVotacao",
@@ -96,12 +105,24 @@ def coletar_bronze_votacoes_senado(
     """Votações na janela [data_inicio, data_fim] (YYYY-MM-DD). A fonte devolve
     uma LISTA de votações, cada uma com placar e votos inline."""
     url = f"{BASE}/votacao"
-    corpo = obter_com_retry(
-        cliente, url,
-        params={"dataInicio": _aaaa_mm_dd(data_inicio), "dataFim": _aaaa_mm_dd(data_fim)},
-        politica=politica)
-    lista = corpo if isinstance(corpo, list) else _como_lista(corpo)
-    return [RegistroBronze.de(FONTE, url, v) for v in lista]
+    ini = date.fromisoformat(str(data_inicio)[:10])
+    fim = date.fromisoformat(str(data_fim)[:10])
+    bronze: list[RegistroBronze] = []
+    vistos: set[str] = set()
+    for sub_ini, sub_fim in fatiar_periodo(ini, fim, MAX_JANELA_SENADO_VOTACAO_DIAS):
+        corpo = obter_com_retry(
+            cliente, url,
+            params={"dataInicio": _aaaa_mm_dd(sub_ini.isoformat()),
+                    "dataFim": _aaaa_mm_dd(sub_fim.isoformat())},
+            politica=politica)
+        for v in (corpo if isinstance(corpo, list) else _como_lista(corpo)):
+            chave = str(v.get("codigoSessaoVotacao") or "") if isinstance(v, dict) else ""
+            if chave and chave in vistos:
+                continue  # pedaços não se sobrepõem; defesa contra borda da fonte
+            if chave:
+                vistos.add(chave)
+            bronze.append(RegistroBronze.de(FONTE, url, v))
+    return bronze
 
 
 def _int(v: Any) -> int | None:

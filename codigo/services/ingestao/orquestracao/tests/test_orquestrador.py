@@ -495,6 +495,30 @@ class TestOrquestrador(unittest.TestCase):
         self.assertEqual(vn["perfil_id"], ana["profile_id"])
         self.assertEqual(vn["voto"], "sim")
 
+    def test_votacoes_so_do_senado_nao_tocam_a_camara(self):
+        """Sub-flag: `coletar_votacoes_camara=False` mantém as votações do Senado
+        e NÃO grava votação da Câmara (reprocessar o Senado sem a Câmara)."""
+        http = _mundo()
+        banco = FakeBanco()
+        r = ingerir(http, banco, ate=date(2023, 6, 30), janela=JanelaMovel(dias=30),
+                    id_legislatura=57, coletar_senado=True,
+                    coletar_votacoes_camara=False)
+        self.assertEqual(r.votacoes_senado_salvas, 1)
+        self.assertEqual(r.votacoes_salvas, 0)
+        self.assertEqual(r.votos_salvos, 0)
+        casas = {v["casa"] for v in banco.tabelas["votacao"]}
+        self.assertEqual(casas, {"senado"})
+
+    def test_votacoes_camara_ligada_por_padrao(self):
+        """Recusa do caso oposto: sem a sub-flag, a Câmara continua votando."""
+        http = _mundo()
+        banco = FakeBanco()
+        r = ingerir(http, banco, ate=date(2023, 6, 30), janela=JanelaMovel(dias=30),
+                    id_legislatura=57, coletar_senado=True)
+        casas = {v["casa"] for v in banco.tabelas["votacao"]}
+        self.assertIn("camara", casas)
+        self.assertGreaterEqual(r.votacoes_salvas, 1)
+
     def test_discursos_bicamerais_resolvem_o_autor(self):
         """Área G ponta a ponta: discurso da Câmara (dep 1) + do Senado (sen 900)
         entram na MESMA tabela, cada um resolvido ao seu perfil. O do senador

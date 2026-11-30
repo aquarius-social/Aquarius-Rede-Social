@@ -72,5 +72,28 @@ jobs:
           fi
           python run_ingestao.py
 
+      # Presença (Área E) entrou só por backfill e parou em 2026-09-03 (auditoria
+      # 2026-11-30). Aqui roda TODA rodada para o ano corrente: a Câmara é
+      # retomável (pula sessão que já tem presença → só as sessões novas custam
+      # chamada) e o Senado é 1 consulta /votacao por ano (dentro do limite de
+      # 1 ano da fonte). Na rodada COMPLETA também o ano anterior, para fechar
+      # dezembro na virada do ano.
+      - name: Presença (Câmara + Senado)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::notice::Secrets do Supabase ausentes — presença pulada."
+            exit 0
+          fi
+          ANO=$(date -u +%Y)
+          ANOS="$ANO"
+          if [ "${{ steps.modo.outputs.completo }}" = "true" ]; then ANOS="$((ANO-1)) $ANO"; fi
+          for A in $ANOS; do
+            AQUARIUS_PRESENCA_ANO=$A python run_presenca.py
+            AQUARIUS_PRESENCA_ANO=$A python run_presenca_senado.py
+          done
+
 # PRÉ-REQUISITO (uma vez, fora deste workflow): aplicar as migrations 0001–0008
 # ao projeto Supabase (SQL Editor com deploy_all.sql, ou Supabase CLI).
