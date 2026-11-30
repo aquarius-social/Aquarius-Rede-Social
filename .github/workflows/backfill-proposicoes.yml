@@ -1,0 +1,68 @@
+name: Backfill de proposições da Câmara
+
+# Reprocessa SÓ as proposições da Câmara, ano a ano. Criado para repor as
+# Medidas Provisórias: a fonte publica `MPV`, o enum usa `MP`, e toda MP caía na
+# quarentena — ZERO MPs no banco até 2026-11-30 (corrigido em
+# camara/proposicoes.py). Barato: ~6 fatias de 60 dias × poucas páginas por ano.
+# Idempotente (upsert por casa+id_na_fonte) — as proposições já gravadas só são
+# reescritas iguais. Votações, discursos, Senado, dinheiro e bronze DESLIGADOS.
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: 'Anos (array JSON).'
+        type: string
+        default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+
+concurrency:
+  group: backfill-proposicoes
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Proposições ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2   # Câmara rate-limita por IP de runner sob volume
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos) }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+
+      - name: Proposições ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
+          AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
+          AQUARIUS_PROPOSICOES: '1'
+          AQUARIUS_VOTACOES: '0'
+          AQUARIUS_SENADO: '0'
+          AQUARIUS_DISCURSOS: '0'
+          AQUARIUS_EVENTOS: '0'
+          AQUARIUS_TRAMITACOES: '0'
+          AQUARIUS_DESPESAS: '0'
+          AQUARIUS_CEAPS: '0'
+          AQUARIUS_BRONZE: '0'
+          AQUARIUS_ENRIQUECER: '0'
+          AQUARIUS_HISTORICO: '0'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."
+            exit 1
+          fi
+          python run_backfill.py | tee saida.log
+          if grep -q "ERRO no ano" saida.log; then exit 1; fi
+          if grep -q "proposicoes=0 " saida.log; then
+            echo "::error::Nenhuma proposição gravada em ${{ matrix.ano }}"; exit 1
+          fi

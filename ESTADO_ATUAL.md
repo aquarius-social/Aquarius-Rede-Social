@@ -20,7 +20,7 @@ Atualização: 2026-11-30.
   "rodar a 0018" abaixo está desatualizado.
 - **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
   aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
-- **Testes hoje:** ingestão **355** + Prometeus **32** (não 345 + 29).
+- **Testes hoje:** ingestão **357** + Prometeus **32** (não 345 + 29).
 - **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
   provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
 - **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
@@ -46,8 +46,13 @@ Atualização: 2026-11-30.
     (casa=senado, depois casa=camara anos=["2025"]) — **precisa estar no `main` para disparar**.
   - **Presença** agora roda em toda rodada do `ingestao.yml` (ano corrente; completo +ano anterior).
   - **Câmara 2018 NÃO é lacuna:** fonte tem 1.957 proposições dos tipos ingeridos; temos 1.949.
-  - **BUG NOVO: zero Medidas Provisórias no banco.** `TIPOS_SUPORTADOS` espera `MP`, a Câmara
-    publica `MPV` (52 só em 2023). Pendente: mapear MPV→MP + reprocessar proposições.
+  - **BUG: zero Medidas Provisórias no banco — CORRIGIDO no código.** A Câmara publica `MPV`, o
+    enum usa `MP`; toda MP ia à quarentena. `camara/proposicoes.py` mapeia MPV→MP (identificador
+    mantém "MPV n/ano"). Validado ao vivo (fev–mar/2023: 7 MPs). Reposição: workflow
+    `backfill-proposicoes.yml` (2018–2026). **Senado segue sem MP de propósito** (decisão de
+    produto registrada em `senado/materias.py`: a MP é uma matéria só, evitar duplicar).
+    **Depois da reposição:** rodar `backfill-tramitacoes.yml` (tramitações das MPs) — e as
+    votações antigas da Câmara sobre MPs seguem com `proposicao_id` nulo até reprocessar votações.
   - Emendas 2018/2023: ainda não conferidas (exige chave da API da Transparência).
 - **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
   `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
