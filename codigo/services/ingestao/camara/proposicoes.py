@@ -61,6 +61,18 @@ CAMPOS_CRITICOS_PROPOSICAO = frozenset({
 # ausência técnica.
 TIPOS_SUPORTADOS = {"PL", "PEC", "MP", "PLP", "PDL"}
 
+# Sigla da FONTE → enum do modelo. A Câmara publica Medida Provisória como
+# `MPV`; o enum (e TIPOS_SUPORTADOS) usa `MP`. Sem este mapa, toda MP caía na
+# quarentena por "tipo fora do enum" — ZERO MPs no banco até 2026-11-30. O
+# `identificador` mantém a sigla oficial da fonte ("MPV 1154/2023").
+_TIPO_DA_FONTE = {"MPV": "MP"}
+
+
+def _tipo(sigla: Any) -> Any:
+    if sigla is None:
+        return None
+    return _TIPO_DA_FONTE.get(str(sigla).strip(), sigla)
+
 
 # -----------------------------------------------------------------------------
 # Coleta em bronze — janela móvel, retry, sem transformar nada
@@ -148,7 +160,7 @@ def transformar_proposicao(payload: dict) -> dict:
     """
     return {
         "id_fonte": str(payload["id"]),
-        "tipo": payload.get("siglaTipo"),
+        "tipo": _tipo(payload.get("siglaTipo")),
         "numero": _int(payload.get("numero")),
         "ano": _int(payload.get("ano")),
         "identificador": _identificador(payload),

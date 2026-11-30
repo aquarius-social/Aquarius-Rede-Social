@@ -198,6 +198,22 @@ class TestPortaoQualidade(unittest.TestCase):
         _, v = r.quarentena[0]
         self.assertEqual(v.dimensao, "precisao")
 
+    def test_mpv_da_fonte_e_aceita_como_mp(self):
+        """A Câmara publica Medida Provisória como `MPV`; o enum é `MP`. Antes do
+        mapa, toda MP ia à quarentena (zero MPs no banco)."""
+        r = processar_para_prata([self._bronze(_proposicao_fonte(sigla="MPV"))])
+        self.assertEqual(r.quarentena, [])
+        self.assertEqual(r.aprovados[0]["tipo"], "MP")
+        # identificador preserva a sigla OFICIAL da fonte
+        self.assertTrue(r.aprovados[0]["identificador"].startswith("MPV "))
+
+    def test_req_continua_fora_do_escopo(self):
+        """O mapa não abre a porta para outros tipos: REQ segue em quarentena."""
+        r = processar_para_prata([self._bronze(_proposicao_fonte(sigla="REQ"))])
+        self.assertEqual(r.aprovados, [])
+        _, v = r.quarentena[0]
+        self.assertEqual(v.dimensao, "precisao")
+
     def test_ano_zero_vai_para_quarentena(self):
         r = processar_para_prata([self._bronze(_proposicao_fonte(ano=0))])
         _, v = r.quarentena[0]
