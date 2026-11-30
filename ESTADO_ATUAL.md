@@ -23,6 +23,21 @@ Atualização: 2026-11-30.
 - **Testes hoje:** ingestão **350** + Prometeus **32** (não 345 + 29).
 - **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
   provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
+- **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
+  `1aac6bf` — o app no ar agora inclui o chat do Prometeus (`ae0019f`). Workflow de ingestão
+  reativado (`active`); a próxima rodada agendada recompõe os dias perdidos.
+- **Lacunas de dado 2018–2026 (auditoria no banco, 2026-11-30)** — contradizem o "completo" abaixo:
+  - **Votações do Senado:** só existem 2020 (193), 2024 (95), 2026 (25). Faltam 2018, 2019,
+    2021, 2022, 2023, 2025 (votações + votos nominais). O coletor existe (`senado/votacoes.py`);
+    nunca rodou histórico.
+  - **Votos nominais da Câmara 2025: ZERO** (há 8.271 votações de 2025, nenhum voto nominal).
+  - **Presença parada desde 2026-09-03** (última sessão) — não está na ingestão incremental.
+  - **Matérias do Senado 2018: 21** (outros anos ~1.100–2.300) → tramitação Senado 2018 = 95.
+  - **Câmara 2018 mais fina** (proposições 1.949, votações 3.942) — ano eleitoral explica
+    parte; não verificado contra a fonte.
+  - **Emendas 2018: 2.248** (2019: 7.428) e **2023: 3.689** — suspeito, não verificado contra o
+    Portal da Transparência.
+  - **Votações Câmara 2020: 1.470** (top-up opcional já conhecido).
 - **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
   `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
 
