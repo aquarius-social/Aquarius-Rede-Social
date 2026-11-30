@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import asdict
 
 _agente = None
+MAX_PERGUNTA = 1000  # caracteres
 
 
 def _obter_agente():
@@ -28,7 +29,7 @@ def _obter_agente():
 def criar_app():
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
-    from pydantic import BaseModel
+    from pydantic import BaseModel, Field
 
     app = FastAPI(title="Prometeus — Congresso Nacional")
     app.add_middleware(
@@ -43,7 +44,9 @@ def criar_app():
     )
 
     class Pergunta(BaseModel):
-        pergunta: str
+        # Endpoint público: cada chamada custa crédito da Anthropic. Teto de
+        # tamanho barra abuso barato (o teto de gasto fica no Console Anthropic).
+        pergunta: str = Field(min_length=1, max_length=MAX_PERGUNTA)
 
     @app.get("/saude")
     def saude():
