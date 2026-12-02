@@ -88,6 +88,21 @@ def main() -> None:
     cliente_transp = (
         ClienteHttpUrllib(headers_extra={"chave-api-dados": chave_transp})
         if chave_transp else None)
+    def _flag(nome: str, padrao: bool = True) -> bool:
+        v = os.environ.get(nome)
+        if v is None:
+            return padrao
+        return v.strip().lower() not in ("0", "false", "nao", "não", "off", "no", "")
+
+    # Emendas pelo DOWNLOAD EM MASSA (sem chave): AQUARIUS_EMENDAS_CSV=1 baixa o
+    # zip oficial uma vez e serve as páginas da "API" a partir dele.
+    if _flag("AQUARIUS_EMENDAS_CSV", padrao=False):
+        import urllib.request
+        from transparencia.emendas_csv import (
+            URL_DOWNLOAD, ClienteCsvEmendas, itens_por_ano, ler_zip)
+        print(">>> Baixando emendas (download em massa do Portal)...", flush=True)
+        with urllib.request.urlopen(URL_DOWNLOAD, timeout=300) as r:
+            cliente_transp = ClienteCsvEmendas(itens_por_ano(ler_zip(r.read())))
 
     # ÁREAS por env (padrão LIGADO). Para caber no Free e priorizar dinheiro
     # público, desligue as grandes: AQUARIUS_BRONZE=0 (o maior peso — o app lê da
@@ -97,11 +112,6 @@ def main() -> None:
     # AQUARIUS_TRAMITACOES=0 desliga a cauda cara (1 chamada/proposição, ~14,7h/ano)
     # — use no backfill de ATIVIDADE na nuvem para caber em <6h/job; as tramitações
     # entram numa passada própria depois.
-    def _flag(nome: str, padrao: bool = True) -> bool:
-        v = os.environ.get(nome)
-        if v is None:
-            return padrao
-        return v.strip().lower() not in ("0", "false", "nao", "não", "off", "no", "")
 
     print(f"=== BACKFILL {inicio}–{fim} — PESADO (horas). "
           "Ctrl+C pausa; rerodar continua (idempotente). ===")
