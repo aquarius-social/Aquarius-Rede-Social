@@ -9,7 +9,8 @@ orquestrador. Campos verificados contra o dado real baixado (emendas_2024.json,
 
 DISCIPLINAS (§13):
   - Estágios orçamentários NUNCA se somam: empenhado, liquidado, pago (e restos).
-    Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago — verificada no portão.
+    Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago — verificada e, se
+    violada, DECLARADA em `inconsistencia_fonte` (a emenda entra; não é escondida).
     A antiga regra "restos pago+cancelado ≤ inscrito" foi RETIRADA (2026-12-02):
     nesta fonte os restos inscritos e os pagos/cancelados vêm de exercícios
     distintos (ex.: inscrito 0 e pago > 0), então a identidade não vale linha a
@@ -127,13 +128,18 @@ def _autor_codigo(codigo: str | None, numero: Any) -> str | None:
 def transformar_emenda(payload: dict) -> dict:
     codigo = str(payload.get("codigoEmenda") or "") or None
     numero = payload.get("numeroEmenda")
-    return {
+    reg = {
         "codigo_emenda": codigo,
+        # Vazia para código numérico (1 linha por código); composta pela fonte
+        # para as linhas "Sem informação" (ver transparencia/emendas_csv.py).
+        "chave_fonte": payload.get("chaveFonte") or "",
         "ano": _int(payload.get("ano")),
         "tipo": payload.get("tipoEmenda"),
         "numero": numero,
         "autor_nome": payload.get("autor") or payload.get("nomeAutor"),
-        "autor_codigo": _autor_codigo(codigo, numero),
+        # Só código numérico carrega o autor embutido (§6.3); "Sem informação",
+        # "S/I", "REL. GERAL" não — derivar dali seria lixo.
+        "autor_codigo": _autor_codigo(codigo, numero) if codigo and codigo.isdigit() else None,
         "localidade_gasto": payload.get("localidadeDoGasto"),
         "funcao": payload.get("funcao"),
         "subfuncao": payload.get("subfuncao"),
@@ -144,6 +150,9 @@ def transformar_emenda(payload: dict) -> dict:
         "valor_resto_cancelado": _valor(payload.get("valorRestoCancelado")),
         "valor_resto_pago": _valor(payload.get("valorRestoPago")),
     }
+    v = _estagios_coerentes(reg)
+    reg["inconsistencia_fonte"] = v.motivo if v else None
+    return reg
 
 
 def _estagios_coerentes(reg: dict) -> Violacao | None:
@@ -158,9 +167,11 @@ def _estagios_coerentes(reg: dict) -> Violacao | None:
     return None
 
 
+# Incoerência de estágio NÃO manda mais à quarentena (decisão 2026-12-02: nenhum
+# valor de emenda fica de fora). A emenda entra com `inconsistencia_fonte`
+# preenchida — o dado é o publicado, e a incoerência fica DECLARADA, não escondida.
 VERIFICADORES_EMENDA = [
     campo_obrigatorio("codigo_emenda"),
-    _estagios_coerentes,
 ]
 
 

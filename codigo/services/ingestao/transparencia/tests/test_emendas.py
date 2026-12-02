@@ -93,12 +93,18 @@ class TestPortaoEmenda(unittest.TestCase):
         self.assertEqual(r.aprovados, [])
         self.assertEqual(r.quarentena[0][1].dimensao, "completude")
 
-    def test_liquidado_maior_que_empenhado_e_incoerente(self):
-        """§5.2: empenhado ≥ liquidado. Se a fonte publicar o contrário, quarentena."""
+    def test_liquidado_maior_que_empenhado_entra_marcada(self):
+        """§5.2: empenhado ≥ liquidado. Se a fonte publicar o contrário, a emenda
+        ENTRA (nenhum valor fica de fora) com a incoerência DECLARADA."""
         r = processar_emendas_para_prata(
             [_bronze(_emenda(emp="5.000,00", liq="10.000,00"))])
-        self.assertEqual(r.aprovados, [])
-        self.assertEqual(r.quarentena[0][1].dimensao, "consistencia")
+        self.assertEqual(r.quarentena, [])
+        self.assertIn("liquidado", r.aprovados[0]["inconsistencia_fonte"])
+
+    def test_estagios_coerentes_nao_sao_marcados(self):
+        # Recusa do caso oposto: emenda coerente não ganha marcação.
+        r = processar_emendas_para_prata([_bronze(_emenda())])
+        self.assertIsNone(r.aprovados[0]["inconsistencia_fonte"])
 
     def test_restos_de_outro_exercicio_nao_vao_a_quarentena(self):
         """Fonte real (2018): restos inscritos 0 e restos pagos > 0 — inscrição e
@@ -110,10 +116,11 @@ class TestPortaoEmenda(unittest.TestCase):
         self.assertEqual(len(r.aprovados), 1)
         self.assertEqual(r.aprovados[0]["valor_resto_pago"], 1143068.0)
 
-    def test_pago_maior_que_liquidado_e_incoerente(self):
+    def test_pago_maior_que_liquidado_entra_marcada(self):
         r = processar_emendas_para_prata(
             [_bronze(_emenda(liq="5.000,00", pago="10.000,00"))])
-        self.assertEqual(r.aprovados, [])
+        self.assertEqual(r.quarentena, [])
+        self.assertIn("pago", r.aprovados[0]["inconsistencia_fonte"])
 
     def test_estagios_iguais_passam(self):
         """Empenhado=liquidado=pago (o caso comum) é coerente."""

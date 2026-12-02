@@ -44,10 +44,23 @@ class TestAdaptadorCsv(unittest.TestCase):
         self.assertEqual(it[0]["valorPago"], "500,00")         # pago não recebe empenho
         self.assertEqual(it[0]["localidadeDoGasto"], LOCALIDADE_MULTIPLA)
 
-    def test_codigo_sem_informacao_fica_fora(self):
-        # Recusa: código não numérico colidiria no UNIQUE(codigo_emenda) entre anos.
-        it = _itens(_linha(cod="Sem informação"), _linha())
-        self.assertEqual([x["codigoEmenda"] for x in it[2021]], ["202140340001"])
+    def test_sem_informacao_cada_linha_vira_uma_emenda_com_chave(self):
+        it = _itens(_linha(cod="Sem informação", loc="A"),
+                    _linha(cod="Sem informação", loc="B"), _linha())[2021]
+        si = [x for x in it if x["codigoEmenda"] == "Sem informação"]
+        self.assertEqual(len(si), 2)                     # NÃO agregadas
+        self.assertNotEqual(si[0]["chaveFonte"], si[1]["chaveFonte"])
+        self.assertTrue(si[0]["chaveFonte"].startswith("2021|"))
+
+    def test_codigo_numerico_tem_chave_vazia(self):
+        it = _itens(_linha())[2021]
+        self.assertEqual(it[0]["chaveFonte"], "")
+
+    def test_sem_informacao_nao_herda_autor_codigo(self):
+        it = _itens(_linha(cod="Sem informação"))
+        r = rodada_emendas(ClienteCsvEmendas(it), 2021, canario_validado=True,
+                           linha_base=None)
+        self.assertIsNone(r.prata.aprovados[0]["autor_codigo"])
 
     def test_cliente_pagina_e_termina_com_pagina_vazia(self):
         it = _itens(*[_linha(cod=f"2021403400{i:02d}") for i in range(1, 6)])
