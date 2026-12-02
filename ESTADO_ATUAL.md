@@ -20,7 +20,7 @@ Atualização: 2026-11-30.
   "rodar a 0018" abaixo está desatualizado.
 - **Histórico de migrations não é rastreado no Supabase** (`list_migrations` vazio — tudo foi
   aplicado pelo SQL Editor). O banco não diz quais migrations rodaram.
-- **Testes hoje:** ingestão **357** + Prometeus **37** (não 345 + 29).
+- **Testes hoje:** ingestão **362** + Prometeus **37** (não 345 + 29).
 - **Advisors de segurança do Supabase:** 18 views `*_publico` como SECURITY DEFINER (ERROR —
   provável intencional, precisa decisão registrada) e `is_admin()` executável por `anon`.
 - **Resolvido em 2026-11-30:** produção da Vercel (app + admin) republicada a partir do `main`
@@ -54,6 +54,26 @@ Atualização: 2026-11-30.
     **Depois da reposição:** rodar `backfill-tramitacoes.yml` (tramitações das MPs) — e as
     votações antigas da Câmara sobre MPs seguem com `proposicao_id` nulo até reprocessar votações.
   - Emendas 2018/2023: ainda não conferidas (exige chave da API da Transparência).
+- **COBERTURA APÓS A REPOSIÇÃO (banco, 2026-12-01 00:20 UTC):**
+
+  | Área | Casa | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Votações | Câmara | 3.942 | 8.548 | 1.470¹ | 9.644 | 5.492 | 10.461 | 10.342 | 13.625 | 9.240 |
+  | Votos nominais | Câmara | 44.726 | 120.631 | 151.197 | 308.925 | 193.272 | 123.499 | 113.318 | **170.706** | 56.996 |
+  | Votações | Senado | **112** | **133** | 193 | **225** | **169** | **141** | 95 | **128** | 25² |
+  | Votos nominais | Senado | **2.477** | **4.742** | 9.819 | **10.955** | **6.550** | **3.998** | 4.639 | **4.477** | 1.920² |
+  | Proposições | Câmara | 2.002 | 6.390 | 5.524 | 5.311 | 3.129 | 5.436 | 4.420 | 3.981 | 6.272 |
+  | ↳ das quais MPs | Câmara | **53** | **48** | **108** | **70** | **58** | **48** | **71** | **27** | **59** |
+  | Proposições | Senado | 21³ | 2.299 | 1.479 | 1.874 | 1.139 | 1.636 | 1.489 | 1.466 | 719 |
+  | Presença | Câmara | 55.087 | 74.068 | 64.158 | 71.302 | 48.202 | 52.828 | 40.583 | 56.622 | 41.890 |
+  | Presença | Senado | 3.391 | 3.547 | 5.755 | 6.945 | 3.428 | 2.772 | 1.896 | 2.455 | 1.894 |
+
+  Negrito = reposto em 2026-11-30. Senado 2018–2025 bate 100% com a fonte (votações e votos).
+  ¹ top-up opcional conhecido. ² fonte tem 74 votações em 2026 — reposição disparada (run 46544053746).
+  ³ matérias do Senado 2018 — lacuna conhecida, ainda aberta. Presença agora até 2026-11-26 e roda em
+  toda ingestão. **Ainda abertos:** votações antigas da Câmara sobre MPs sem `proposicao_id`
+  (reprocessar votações), tramitações das MPs, emendas 2018/2023 (conferir com chave da Transparência),
+  rodada "leve" diária leva 1,5–3h (não é leve).
 - **Acessos da sessão do Claude:** GitHub (admin), Supabase MCP, Vercel MCP (time
   `vgmoura23-cells-projects`) conectados. GCP: `gcloud` sem login.
 
