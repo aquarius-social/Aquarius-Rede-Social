@@ -84,6 +84,9 @@ def main() -> None:
         # Senado (Área I, §17): fonte pública sem chave. Padrão ligado; a rodada
         # leve pode desligar com AQUARIUS_SENADO=0.
         coletar_senado=_flag("AQUARIUS_SENADO"),
+        # CEAPS do Senado é o CSV do ANO INTEIRO (~17 mil despesas regravadas a
+        # cada rodada). A rodada LEVE desliga (AQUARIUS_CEAPS=0); a semanal pega.
+        coletar_despesas_senado=_flag("AQUARIUS_CEAPS"),
         # Roster COMPLETO da legislatura do Senado (titulares + suplentes) — fecha
         # a lacuna dos licenciados/suplentes em CEAPS/emendas (§6.4). 57 = atual.
         legislatura_senado=int(os.environ.get("AQUARIUS_LEGISLATURA_SENADO", "57")),

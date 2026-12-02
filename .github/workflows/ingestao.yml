@@ -33,6 +33,9 @@ jobs:
   ingerir:
     name: Rodar a ingestão
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # só para o keepalive abaixo
     defaults:
       run:
         working-directory: codigo/services/ingestao
@@ -61,7 +64,12 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          AQUARIUS_JANELA_DIAS: '30'
+          # LEVE (2×/dia) = 7 dias: medido 2026-12-02 — as votações da Câmara em
+          # 30 dias são ~1.860 (detalhe+votos a ~1,15 s cada ≈ 36 min); em 7 dias,
+          # ~260 (≈ 5 min). 7 dias cobre com folga o atraso do cron do GitHub e
+          # até uma semana de falhas; a COMPLETA semanal (30 dias) fecha o resto.
+          AQUARIUS_JANELA_DIAS: ${{ steps.modo.outputs.completo == 'true' && '30' || '7' }}
+          AQUARIUS_CEAPS: ${{ steps.modo.outputs.completo }}
           AQUARIUS_HISTORICO: ${{ steps.modo.outputs.completo }}
           AQUARIUS_DESPESAS: ${{ steps.modo.outputs.completo }}
           AQUARIUS_ENRIQUECER: ${{ steps.modo.outputs.completo }}
@@ -94,6 +102,15 @@ jobs:
             AQUARIUS_PRESENCA_ANO=$A python run_presenca.py
             AQUARIUS_PRESENCA_ANO=$A python run_presenca_senado.py
           done
+
+      # KEEPALIVE: o GitHub desativa workflow agendado após 60 dias sem commit no
+      # repo — foi o que parou a ingestão em 2026-11-25 sem ninguém perceber.
+      # Reativar pela API a cada rodada zera esse contador sem precisar de commit.
+      - name: Manter o agendamento ativo
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/ingestao.yml/enable"
 
 # PRÉ-REQUISITO (uma vez, fora deste workflow): aplicar as migrations 0001–0008
 # ao projeto Supabase (SQL Editor com deploy_all.sql, ou Supabase CLI).

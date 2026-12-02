@@ -9,6 +9,11 @@ name: Backfill de proposições da Câmara
 on:
   workflow_dispatch:
     inputs:
+      casa:
+        description: 'camara = proposições da Câmara; senado = matérias do Senado (inclui siglas legadas PLS/PLC/PDS até 2019)'
+        type: choice
+        options: ['camara', 'senado']
+        default: 'camara'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -20,7 +25,7 @@ concurrency:
 
 jobs:
   backfill:
-    name: Proposições ${{ matrix.ano }}
+    name: Proposições ${{ github.event.inputs.casa }} ${{ matrix.ano }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -47,7 +52,7 @@ jobs:
           AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
           AQUARIUS_PROPOSICOES: '1'
           AQUARIUS_VOTACOES: '0'
-          AQUARIUS_SENADO: '0'
+          AQUARIUS_SENADO: ${{ github.event.inputs.casa == 'senado' && '1' || '0' }}
           AQUARIUS_DISCURSOS: '0'
           AQUARIUS_EVENTOS: '0'
           AQUARIUS_TRAMITACOES: '0'
@@ -63,6 +68,9 @@ jobs:
           fi
           python run_backfill.py | tee saida.log
           if grep -q "ERRO no ano" saida.log; then exit 1; fi
-          if grep -q "proposicoes=0 " saida.log; then
+          if [ "${{ github.event.inputs.casa }}" = "senado" ] && grep -q "materias_sen=0 " saida.log; then
+            echo "::error::Nenhuma matéria do Senado gravada em ${{ matrix.ano }}"; exit 1
+          fi
+          if [ "${{ github.event.inputs.casa }}" = "camara" ] && grep -q "proposicoes=0 " saida.log; then
             echo "::error::Nenhuma proposição gravada em ${{ matrix.ano }}"; exit 1
           fi

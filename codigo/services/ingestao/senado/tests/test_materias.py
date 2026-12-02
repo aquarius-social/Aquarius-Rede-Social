@@ -126,5 +126,39 @@ class TestRodada(unittest.TestCase):
         self.assertEqual(r.prata.aprovados, [])
 
 
+class TestSiglasLegadas(unittest.TestCase):
+    """Antes de 2019 o Senado usava PLS/PLC/PDS. Sem elas, 2018 ficava com 21
+    matérias (só PECs) contra ~877 na fonte."""
+
+    def test_pls_vira_pl_e_preserva_identificador(self):
+        p = transformar_materia(_materia(sigla="PLS", ano="2018"))
+        self.assertEqual(p["tipo"], "PL")
+        self.assertTrue(p["identificador"].startswith("PLS "))
+
+    def test_pds_vira_pdl_e_plc_vira_pl(self):
+        self.assertEqual(transformar_materia(_materia(sigla="PDS"))["tipo"], "PDL")
+        self.assertEqual(transformar_materia(_materia(sigla="PLC"))["tipo"], "PL")
+
+    def test_legadas_passam_no_portao(self):
+        r = processar_materias_para_prata([_bronze(_materia(sigla="PLS", ano="2018"))])
+        self.assertEqual(len(r.aprovados), 1)
+
+    def test_rodada_2018_consulta_as_legadas(self):
+        sig = ("PL", "PEC", "PLP", "PDL", "PLS", "PLC", "PDS")
+        cli = ClienteFake({s: _wrap([]) for s in sig})
+        cli.por_sigla["PLS"] = _wrap([_materia(cod="9", sigla="PLS", ano="2018")])
+        r = rodada_materias(cli, data_inicio="2017-12-30", data_fim="2018-12-31",
+                            canario_validado=True, linha_base=None)
+        self.assertEqual(cli.siglas_consultadas, list(sig))
+        self.assertEqual(len(r.prata.aprovados), 1)
+
+    def test_janela_recente_nao_paga_consultas_legadas(self):
+        # Recusa do caso oposto: a ingestão diária não ganha chamadas extras.
+        cli = ClienteFake({s: _wrap([]) for s in ("PL", "PEC", "PLP", "PDL")})
+        rodada_materias(cli, data_inicio="2026-11-01", data_fim="2026-11-30",
+                        canario_validado=True, linha_base=None)
+        self.assertEqual(cli.siglas_consultadas, ["PL", "PEC", "PLP", "PDL"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,69 @@
+name: Backfill de emendas (download em massa, sem chave)
+
+# Emendas pelo arquivo OFICIAL de download do Portal da Transparência — público,
+# completo, atualizado semanalmente, SEM a chave pessoal da API (que nenhum
+# workflow tinha: emendas só eram carregadas do PC do dev).
+# Criado na auditoria 2026-12-02: o banco tinha ~R$ 90 bi a menos que a fonte
+# (2018: 2.248 de 7.165 emendas) porque a regra "restos pago+cancelado ≤ inscrito"
+# mandava emendas reais à quarentena — retirada em transparencia/emendas.py.
+# Liga só emendas (+ perfis para a autoria). Idempotente (upsert por código).
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: 'Anos (array JSON).'
+        type: string
+        default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+
+concurrency:
+  group: backfill-emendas
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Emendas ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos) }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+
+      - name: Emendas ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
+          AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
+          AQUARIUS_EMENDAS_CSV: '1'
+          AQUARIUS_PROPOSICOES: '0'
+          AQUARIUS_VOTACOES: '0'
+          AQUARIUS_SENADO: '0'
+          AQUARIUS_DISCURSOS: '0'
+          AQUARIUS_EVENTOS: '0'
+          AQUARIUS_TRAMITACOES: '0'
+          AQUARIUS_DESPESAS: '0'
+          AQUARIUS_CEAPS: '0'
+          AQUARIUS_BRONZE: '0'
+          AQUARIUS_ENRIQUECER: '0'
+          AQUARIUS_HISTORICO: '0'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."; exit 1
+          fi
+          python run_backfill.py | tee saida.log
+          if grep -q "ERRO no ano" saida.log; then exit 1; fi
+          if grep -q " emendas=0 " saida.log; then
+            echo "::error::Nenhuma emenda gravada em ${{ matrix.ano }}"; exit 1
+          fi

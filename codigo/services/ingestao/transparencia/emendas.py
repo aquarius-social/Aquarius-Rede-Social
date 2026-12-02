@@ -9,8 +9,12 @@ orquestrador. Campos verificados contra o dado real baixado (emendas_2024.json,
 
 DISCIPLINAS (§13):
   - Estágios orçamentários NUNCA se somam: empenhado, liquidado, pago (e restos).
-    Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago; restos pago+cancelado
-    ≤ inscrito — verificada no portão.
+    Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago — verificada no portão.
+    A antiga regra "restos pago+cancelado ≤ inscrito" foi RETIRADA (2026-12-02):
+    nesta fonte os restos inscritos e os pagos/cancelados vêm de exercícios
+    distintos (ex.: inscrito 0 e pago > 0), então a identidade não vale linha a
+    linha — ela mandava à quarentena 4.990 emendas reais de 2018 (R$ 9,5 bi
+    empenhados), 2.575 de 2023 e 3.025 de 2025.
   - Valores vêm em formato BR ("10.000,00"); parseados para número.
   - Autoria pelo identificador embutido no `codigoEmenda` (§6.3): extrai-se
     `autor_codigo` (o meio do código). A resolução ao perfil é curadoria própria
@@ -143,19 +147,14 @@ def transformar_emenda(payload: dict) -> dict:
 
 
 def _estagios_coerentes(reg: dict) -> Violacao | None:
-    """Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago; e restos pago +
-    cancelado ≤ inscrito. Só checável quando os valores existem."""
+    """Identidade de ordem (§5.2): empenhado ≥ liquidado ≥ pago. Só checável
+    quando os valores existem. Restos NÃO entram (ver docstring do módulo)."""
     emp, liq, pago = (reg.get("valor_empenhado"),
                       reg.get("valor_liquidado"), reg.get("valor_pago"))
     if emp is not None and liq is not None and liq - emp > _EPS:
         return Violacao("consistencia", f"liquidado {liq} > empenhado {emp}")
     if liq is not None and pago is not None and pago - liq > _EPS:
         return Violacao("consistencia", f"pago {pago} > liquidado {liq}")
-    ins, rp, rc = (reg.get("valor_resto_inscrito"),
-                   reg.get("valor_resto_pago"), reg.get("valor_resto_cancelado"))
-    if ins is not None and rp is not None and rc is not None and (rp + rc) - ins > _EPS:
-        return Violacao("consistencia",
-                        f"restos pago+cancelado {rp + rc} > inscrito {ins}")
     return None
 
 

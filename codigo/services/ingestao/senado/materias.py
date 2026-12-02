@@ -46,6 +46,27 @@ BASE = "https://legis.senado.leg.br/dadosabertos"
 # fora deste passe. Ampliar exige decisão de produto (mesma regra da Câmara).
 TIPOS_SUPORTADOS = ("PL", "PEC", "PLP", "PDL")
 
+# Siglas LEGADAS (antes da unificação de 2019): o Senado publicava Projeto de Lei
+# do Senado como PLS, Projeto de Lei da Câmara como PLC e Projeto de Decreto
+# Legislativo como PDS. Sem elas, 2018 tinha só 21 matérias (as PECs) — na fonte
+# são 535 PLS + 140 PLC + 181 PDS (verificado ao vivo 2026-12-02). Mapeadas ao
+# tipo do enum pelo próprio subtipo da fonte ("Projeto de Lei do Senado" → PL);
+# o `identificador` preserva a sigla oficial ("PLS 8/2018").
+# LIMITAÇÃO: a fonte não marca PLS complementar (nem na lista, nem no detalhe) —
+# um PLS de lei complementar entra como PL. Não há sinal para separar sem inventar.
+_TIPO_LEGADO = {"PLS": "PL", "PLC": "PL", "PDS": "PDL"}
+SIGLAS_LEGADAS = tuple(_TIPO_LEGADO)
+_ULTIMO_ANO_LEGADO = 2019  # a unificação aconteceu em 2019; 2019 já devolve 0
+
+
+def siglas_para_janela(data_inicio: str) -> tuple[str, ...]:
+    """Siglas a consultar: as legadas só quando a janela começa até 2019 —
+    a ingestão diária (anos recentes) não paga as 3 consultas extras."""
+    ano = int(str(data_inicio)[:4])
+    if ano <= _ULTIMO_ANO_LEGADO:
+        return TIPOS_SUPORTADOS + SIGLAS_LEGADAS
+    return TIPOS_SUPORTADOS
+
 CAMPOS_CRITICOS_MATERIA = frozenset({
     "Codigo", "Sigla", "Numero", "Ano", "Ementa", "Data",
 })
@@ -150,7 +171,7 @@ def transformar_materia(payload: dict) -> dict:
         ident = f"{sigla} {numero}/{ano}"
     return {
         "id_fonte": str(payload.get("Codigo") or "") or None,
-        "tipo": sigla,
+        "tipo": _TIPO_LEGADO.get(sigla, sigla),
         "numero": numero,
         "ano": ano,
         "identificador": ident,
@@ -205,7 +226,7 @@ def rodada_materias(
     data_fim: str,
     canario_validado: bool,
     linha_base: frozenset[str] | None,
-    siglas: tuple[str, ...] = TIPOS_SUPORTADOS,
+    siglas: tuple[str, ...] | None = None,
     politica: PoliticaRetry = PoliticaRetry(),
 ) -> ResultadoRodadaMaterias:
     erro_falha: str | None = None
@@ -214,7 +235,8 @@ def rodada_materias(
     try:
         bronze = coletar_bronze_materias(
             cliente, data_inicio=data_inicio, data_fim=data_fim,
-            siglas=siglas, politica=politica)
+            siglas=siglas if siglas is not None else siglas_para_janela(data_inicio),
+            politica=politica)
     except ErroFalha as e:
         erro_falha = str(e)
     except ErroInstabilidade as e:
