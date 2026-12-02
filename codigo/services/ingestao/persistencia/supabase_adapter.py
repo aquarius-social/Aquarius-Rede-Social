@@ -66,7 +66,9 @@ _TEXTO_GATEWAY = (
     "bad gateway", "gateway time-out", "gateway timeout",
     "service unavailable", "temporarily unavailable",
 )
-_CODIGOS_GATEWAY = ("502", "503", "504")
+# 520–524: erros do Cloudflare (origem não respondeu/conexão caiu/timeout). O 520
+# derrubou 2021 e 2024 na recarga de emendas de 2026-12-02 sem NENHUMA re-tentativa.
+_CODIGOS_GATEWAY = ("502", "503", "504", "520", "521", "522", "523", "524")
 
 
 def _e_gateway_transitorio(e: Exception) -> bool:
@@ -76,8 +78,11 @@ def _e_gateway_transitorio(e: Exception) -> bool:
     codigo = getattr(e, "code", None)
     if str(codigo) in _CODIGOS_GATEWAY:
         return True
-    # postgrest.APIError carrega o código dentro do texto do dict ({'code': 502}).
-    return any(f"'code': {c}" in txt or f'"code": {c}' in txt for c in _CODIGOS_GATEWAY)
+    # postgrest.APIError carrega o código no dict — às vezes inteiro ({'code': 502}),
+    # às vezes string ({'code': '520'}).
+    return any(f"'code': {c}" in txt or f'"code": {c}' in txt
+               or f"'code': '{c}'" in txt or f'"code": "{c}"' in txt
+               for c in _CODIGOS_GATEWAY)
 
 
 def _e_transitorio(e: Exception) -> bool:
