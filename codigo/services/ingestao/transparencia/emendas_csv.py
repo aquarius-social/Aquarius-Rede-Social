@@ -11,10 +11,11 @@ item, mesma paginação com página vazia no fim). Assim TODO o resto — portã
 curadoria de autoria, `salvar_emendas` — é o mesmo código do caminho da API.
 
 Decisões (auditoria 2026-12-02):
-  • Linhas com `Código da Emenda` NÃO numérico ("Sem informação", 2018–2020) ficam
-    FORA: `emenda.codigo_emenda` é único entre TODOS os anos, então colidiriam entre
-    si e sobrescreveriam a linha S/I já curada (migration 0030). Fabricar um código
-    seria inventar identificador (§1). Pendência de schema registrada.
+  • Linhas com `Código da Emenda` NÃO numérico ("Sem informação", 2018–2020): cada
+    linha vira UMA emenda, com `chaveFonte` = ano + município/UF IBGE + localidade +
+    função + subfunção + programa + ação + plano orçamentário — colunas da própria
+    fonte, únicas nas 640 linhas (verificado 2026-12-02). A chave única do banco é
+    (codigo_emenda, chave_fonte) desde a migration 0034. Nada é inventado.
   • Código repetido em mais de uma linha (≈58, localidades distintas): os VALORES
     de cada estágio são somados dentro do mesmo estágio (nunca entre estágios, §13)
     e a localidade vira "MÚLTIPLO" — o termo que a própria fonte usa.
@@ -70,24 +71,37 @@ def _br(x: float) -> str:
     return ("-" if neg else "") + ".".join(grupos or ["0"]) + "," + dec
 
 
+_COLS_CHAVE = ("Ano da Emenda", "Código Município IBGE", "Código UF IBGE",
+               "Localidade de aplicação do recurso", "Código Função",
+               "Código Subfunção", "Código Programa", "Código Ação",
+               "Código Plano Orçamentário")
+
+
+def _chave_linha(ln: dict[str, str]) -> str:
+    """Chave da linha "Sem informação", só com colunas da fonte."""
+    return "|".join((ln.get(c) or "").strip() for c in _COLS_CHAVE)
+
+
 def itens_por_ano(linhas: Iterable[dict[str, str]]) -> dict[int, list[dict[str, Any]]]:
     """Agrupa as linhas do CSV em itens no shape da API, um por código, por ano."""
     por_ano: dict[int, OrderedDict[str, dict[str, Any]]] = {}
     for ln in linhas:
         codigo = (ln.get("Código da Emenda") or "").strip()
         ano_txt = (ln.get("Ano da Emenda") or "").strip()
-        if not codigo.isdigit() or not ano_txt.isdigit():
-            continue  # "Sem informação": fora (ver docstring)
+        if not ano_txt.isdigit() or not codigo:
+            continue
         ano = int(ano_txt)
         bucket = por_ano.setdefault(ano, OrderedDict())
-        item = bucket.get(codigo)
+        chave = "" if codigo.isdigit() else _chave_linha(ln)
+        item = bucket.get((codigo, chave))
         if item is None:
             item = {campo: (ln.get(col) or "").strip() or None
                     for col, campo in _TEXTO.items()}
             item["ano"] = ano
             item["nomeAutor"] = item["autor"]
+            item["chaveFonte"] = chave
             item["_somas"] = {campo: 0.0 for campo in _VALORES.values()}
-            bucket[codigo] = item
+            bucket[(codigo, chave)] = item
         elif (ln.get("Localidade de aplicação do recurso") or "").strip() != item["localidadeDoGasto"]:
             item["localidadeDoGasto"] = LOCALIDADE_MULTIPLA
         for col, campo in _VALORES.items():

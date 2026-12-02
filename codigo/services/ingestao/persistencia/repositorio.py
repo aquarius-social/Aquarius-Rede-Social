@@ -432,6 +432,9 @@ _COLS_EMENDA = (
     "localidade_gasto", "funcao", "subfuncao",
     "valor_empenhado", "valor_liquidado", "valor_pago",
     "valor_resto_inscrito", "valor_resto_cancelado", "valor_resto_pago",
+    # 0034: chave da linha da fonte (vazia p/ código numérico; composta p/ as
+    # linhas "Sem informação") e incoerência de estágio publicada pela fonte.
+    "chave_fonte", "inconsistencia_fonte",
 )
 
 
@@ -514,16 +517,17 @@ def salvar_emendas(
     """Persiste emendas orçamentárias. Resolve o autor pelo `id_externo`
     (sistema='autor_orcamentario', §6.3) quando `lookup` é dado e o mapa de
     autores foi carregado; senão `autor_profile_id` fica null (furo declarado).
-    Upsert por `codigo_emenda`."""
+    Upsert por (`codigo_emenda`, `chave_fonte`) — migration 0034."""
     for e in aprovados:
         autor_profile_id = None
         if lookup is not None and e.get("autor_codigo"):
             autor_profile_id = lookup("autor_orcamentario", e["autor_codigo"])
         linha = {c: e.get(c) for c in _COLS_EMENDA}
+        linha["chave_fonte"] = e.get("chave_fonte") or ""
         linha["autor_profile_id"] = autor_profile_id
         linha["source"] = source
         linha["source_url"] = source_url
-        cliente.upsert("emenda", [linha], conflito="codigo_emenda")
+        cliente.upsert("emenda", [linha], conflito="codigo_emenda,chave_fonte")
     return len(aprovados)
 
 
@@ -537,7 +541,7 @@ def rebackfill_autor_profile_id(
     grau/sinais/pendência), não um join cru autor_nome↔perfil. Serve à curadoria
     que re-roda a resolução com o universo completo de perfis: emendas cujo código
     passou a ter perfil recebem o vínculo; as sem código resolvido ficam como
-    estão (honesto). Idempotente, upsert por `codigo_emenda`. Devolve quantas
+    estão (honesto). Idempotente, upsert por (`codigo_emenda`, `chave_fonte`). Devolve quantas
     emendas foram (re)vinculadas."""
     if lookup is None:
         return 0
@@ -550,9 +554,11 @@ def rebackfill_autor_profile_id(
         pid = lookup("autor_orcamentario", cod)
         if pid is None:
             continue
-        linhas.append({"codigo_emenda": codigo_emenda, "autor_profile_id": pid})
+        linhas.append({"codigo_emenda": codigo_emenda,
+                       "chave_fonte": e.get("chave_fonte") or "",
+                       "autor_profile_id": pid})
     if linhas:
-        _upsert_lote(cliente, "emenda", linhas, conflito="codigo_emenda")
+        _upsert_lote(cliente, "emenda", linhas, conflito="codigo_emenda,chave_fonte")
     return len(linhas)
 
 
