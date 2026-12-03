@@ -10,12 +10,21 @@ import { raio, fonte, type Tema } from '../../lib/tema';
 import { useTemaEstilos } from '../../lib/theme';
 import {
   Cover, Monogram, Avatar, PartyChip, Tag, SituacaoBadge, Stat, Card, SectionHeader, Divider,
-  AlignmentBar, AIPill, AICard, BottomNav, Icon, FollowButton,
+  AlignmentBar, AIPill, BottomNav, Icon, FollowButton,
 } from '../../components/base';
-import {
-  PARTIDO_KPI_PLACEHOLDER, PARTIDO_COESAO, PARTIDO_LIDERANCAS, PROPOSICOES,
-  PARTIDO_COR,
-} from '../../lib/mock';
+import { PARTIDO_COR } from '../../lib/mock';
+import { coesaoPartido, presencaGrupo } from '../../lib/atividade';
+
+type Coesao = Awaited<ReturnType<typeof coesaoPartido>>;
+type Presenca = Awaited<ReturnType<typeof presencaGrupo>>;
+function pct(v: number) { return v.toFixed(1).replace('.', ','); }
+/** Ano mais recente com volume suficiente (≥100 votos) — prioriza a Câmara. */
+function coesaoAtual(c: Coesao | null) {
+  if (!c) return null;
+  const ok = c.filter((x) => x.votos >= 100 && x.percentual != null);
+  const cam = ok.filter((x) => x.casa === 'camara');
+  return (cam.length ? cam : ok).sort((a, b) => b.ano - a.ano)[0] ?? null;
+}
 
 const TABS = [
   { id: 'membros', label: 'Membros' }, { id: 'liderancas', label: 'Lideranças' },
@@ -30,6 +39,8 @@ export default function PartidoScreen() {
   const [pt, setPt] = useState<Partido | null>(null);
   const [membros, setMembros] = useState<Parlamentar[]>([]);
   const [emd, setEmd] = useState<ResumoEmendasPartido | null>(null);
+  const [coesao, setCoesao] = useState<Coesao | null>(null);
+  const [pres, setPres] = useState<Presenca | null>(null);
   const [tab, setTab] = useState<TabId>('membros');
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -42,6 +53,8 @@ export default function PartidoScreen() {
         const [p, ms] = await Promise.all([obterPartido(sigla), membrosDoPartido(sigla)]);
         if (!vivo) return;
         setPt(p); setMembros(ms);
+        coesaoPartido(sigla).then((c) => { if (vivo) setCoesao(c); }).catch(() => {});
+        presencaGrupo(ms.map((m) => m.id)).then((r) => { if (vivo) setPres(r); }).catch(() => {});
         const ee = await resumoEmendasPartido(ms.map((m) => m.id));
         if (!vivo) return;
         setEmd(ee);
@@ -80,7 +93,8 @@ export default function PartidoScreen() {
             <View style={st.stats}>
               <Stat value={membros.length} label="Bancada" />
               <View style={st.statDiv} />
-              <Stat value={`${PARTIDO_KPI_PLACEHOLDER.coesao}%`} label="Coesão" />
+              <Stat value={coesaoAtual(coesao) ? `${pct(coesaoAtual(coesao)!.percentual!)}%` : '—'} label="Coesão"
+                sub={coesaoAtual(coesao) ? `${coesaoAtual(coesao)!.ano} · ${coesaoAtual(coesao)!.casa === 'camara' ? 'Câmara' : 'Senado'}` : undefined} />
               <View style={st.statDiv} />
               <Stat value={kbr(emd?.totalPago ?? 0)} label="Emendas pagas" tone="pos" />
             </View>
@@ -110,8 +124,8 @@ export default function PartidoScreen() {
           </ScrollView>
         </View>
 
-        {tab === 'membros' && <TabMembros membros={membros} camara={camara} senado={senado} ufs={ufs} />}
-        {tab === 'liderancas' && <TabLiderancas sigla={pt.sigla_atual} />}
+        {tab === 'membros' && <TabMembros membros={membros} camara={camara} senado={senado} ufs={ufs} pres={pres} />}
+        {tab === 'liderancas' && <TabLiderancas sigla={pt.sigla_atual} coesao={coesao} />}
         {tab === 'proposicoes' && <TabProposicoes />}
         {tab === 'emendas' && <TabEmendas emd={emd} />}
       </ScrollView>
@@ -123,7 +137,7 @@ export default function PartidoScreen() {
 function Fonte({ texto }: { texto: string }) { const { st } = useTemaEstilos(criarSt); return <Text style={st.fonte}>{texto}</Text>; }
 
 /* ── MEMBROS (REAL) ── */
-function TabMembros({ membros, camara, senado, ufs }: { membros: Parlamentar[]; camara: number; senado: number; ufs: string[] }) {
+function TabMembros({ membros, camara, senado, ufs, pres }: { membros: Parlamentar[]; camara: number; senado: number; ufs: string[]; pres: Presenca | null }) {
   const { cor, st } = useTemaEstilos(criarSt);
   const [uf, setUf] = useState<string | null>(null);
   const lista = uf ? membros.filter((m) => m.uf_atual === uf) : membros;
@@ -132,7 +146,7 @@ function TabMembros({ membros, camara, senado, ufs }: { membros: Parlamentar[]; 
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
         <Card padding={12} style={{ flex: 1 }}><Text style={st.kpiVal}>{camara}</Text><Text style={st.kpiLbl}>Câmara</Text></Card>
         <Card padding={12} style={{ flex: 1 }}><Text style={st.kpiVal}>{senado}</Text><Text style={st.kpiLbl}>Senado</Text></Card>
-        <Card padding={12} style={{ flex: 1 }}><Text style={st.kpiVal}>{PARTIDO_KPI_PLACEHOLDER.presenca}%</Text><Text style={st.kpiLbl}>Presença*</Text></Card>
+        <Card padding={12} style={{ flex: 1 }}><Text style={st.kpiVal}>{pres?.pct != null ? `${pct(pres.pct)}%` : '—'}</Text><Text style={st.kpiLbl}>Presença</Text></Card>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
         {[null, ...ufs].map((u) => {
@@ -166,68 +180,51 @@ function TabMembros({ membros, camara, senado, ufs }: { membros: Parlamentar[]; 
         ))}
         {lista.length === 0 ? <Text style={[st.vazio, { padding: 14 }]}>Nenhum membro nesta UF.</Text> : null}
       </Card>
-      <Fonte texto="* Presença é placeholder — área ainda não ingerida. Bancada e UFs são dado real." />
+      <Fonte texto="Bancada, UFs e presença (Σ presenças ÷ Σ sessões dos membros) · dado real" />
     </View>
   );
 }
 
-/* ── LIDERANÇAS (placeholder) ── */
-function TabLiderancas({ sigla }: { sigla: string }) {
+/* ── LIDERANÇAS + COESÃO ── */
+function TabLiderancas({ sigla, coesao }: { sigla: string; coesao: Coesao | null }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  const linhas = (coesao ?? []).filter((x) => x.votos >= 100 && x.percentual != null).sort((a, b) => b.ano - a.ano || a.casa.localeCompare(b.casa));
+  return (
+    <View style={{ padding: 14 }}>
+      <SectionHeader title="Coesão de voto" sub="membros que votaram com a maioria do partido" />
+      <Card padding={14}>
+        {coesao == null ? <ActivityIndicator color={cor.blue} /> : linhas.length === 0 ? (
+          <Text style={st.vazio}>Sem votações nominais suficientes do {sigla} para medir coesão.</Text>
+        ) : linhas.map((b) => (
+          <View key={`${b.ano}-${b.casa}`} style={{ marginBottom: 10 }}>
+            <View style={st.rowBetween}>
+              <Text style={st.barLabel}>{b.ano} · {b.casa === 'camara' ? 'Câmara' : 'Senado'} · {b.parlamentares} parl.</Text>
+              <Text style={st.barVal}>{pct(b.percentual!)}%</Text>
+            </View>
+            <AlignmentBar pct={b.percentual!} color={b.casa === 'camara' ? cor.navy : cor.sky} />
+          </View>
+        ))}
+        <Text style={{ marginTop: 4, lineHeight: 15, fontSize: 10.5, color: cor.muted }}>Posição do partido = opção mais votada pelos membros (sigla na época) em cada votação nominal aberta.</Text>
+      </Card>
+      <View style={{ height: 14 }} />
+      <Card padding={16}>
+        <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto, marginBottom: 6 }}>Lideranças em coleta</Text>
+        <Text style={st.vazio}>Líder e vice-líderes na Câmara e no Senado estão sendo carregados das fontes oficiais.</Text>
+      </Card>
+      <Fonte texto="Câmara dos Deputados / Senado Federal · votos nominais · dado real" />
+    </View>
+  );
+}
+
+/* ── PROPOSIÇÕES ── */
+function TabProposicoes() {
   const { cor, st } = useTemaEstilos(criarSt);
   return (
     <View style={{ padding: 14 }}>
-      <AICard title="Estrutura de comando" body={`O ${sigla} tem presidência, líderes na Câmara e no Senado, vice-líderes e secretaria-geral, com coesão de voto medida nas votações nominais.`} />
-      <View style={{ height: 14 }} />
-      <SectionHeader title="Direção" />
-      <Card padding={0}>
-        {PARTIDO_LIDERANCAS.map((l, i) => (
-          <View key={l.cargo}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 }}>
-              <Avatar nome={l.nome} size={40} />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13.5, fontFamily: fonte.b, color: cor.texto }}>{l.nome}</Text>
-                <Text style={{ fontSize: 11, color: cor.muted, marginTop: 3 }}>{l.mandato}º mandato</Text>
-              </View>
-              <Tag tone={l.cargo.startsWith('Líder') ? 'navy' : 'sky'}>{l.cargo}</Tag>
-            </View>
-            {i < PARTIDO_LIDERANCAS.length - 1 ? <Divider inset={66} /> : null}
-          </View>
-        ))}
+      <Card padding={16}>
+        <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto, marginBottom: 6 }}>Autoria de proposições em coleta</Text>
+        <Text style={st.vazio}>As proposições já estão na base; a autoria (quais foram apresentadas por membros do partido) está sendo carregada dos arquivos oficiais.</Text>
       </Card>
-      <View style={{ height: 14 }} />
-      <SectionHeader title="Coesão de voto" sub="132 votações nominais · 2025" />
-      <Card padding={14}>
-        {PARTIDO_COESAO.map((b) => (
-          <View key={b.label} style={{ marginBottom: 8 }}>
-            <View style={st.rowBetween}><Text style={st.barLabel}>{b.label}</Text><Text style={st.barVal}>{b.pct}%</Text></View>
-            <AlignmentBar pct={b.pct} color={b.color} />
-          </View>
-        ))}
-      </Card>
-      <Fonte texto="Dados de exemplo — lideranças e coesão ainda não ingeridas nesta base." />
-    </View>
-  );
-}
-
-/* ── PROPOSIÇÕES (placeholder) ── */
-function TabProposicoes() {
-  const { st } = useTemaEstilos(criarSt);
-  return (
-    <View style={{ padding: 14 }}>
-      <AIPill label="Resumir proposições do partido com IA" />
-      <View style={{ height: 14 }} />
-      <Card padding={0}>
-        {PROPOSICOES.map((pl, i) => (
-          <View key={pl.id}>
-            <View style={{ padding: 14 }}>
-              <Text style={st.plNum}>{pl.tipo} {pl.numero}</Text>
-              <Text style={st.plEmenta} numberOfLines={2}>{pl.ementa}</Text>
-            </View>
-            {i < PROPOSICOES.length - 1 ? <Divider inset={14} /> : null}
-          </View>
-        ))}
-      </Card>
-      <Fonte texto="Dados de exemplo — proposições ainda não ingeridas nesta base." />
     </View>
   );
 }

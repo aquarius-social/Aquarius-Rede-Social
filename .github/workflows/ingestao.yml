@@ -103,6 +103,16 @@ jobs:
             AQUARIUS_PRESENCA_ANO=$A python run_presenca_senado.py
           done
 
+      # Indicadores derivados (migration 0037): alinhamento/coesão são uma view
+      # MATERIALIZADA sobre os votos nominais — recalcula depois de cada ingestão.
+      - name: Recalcular indicadores (alinhamento e coesão)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          python -c "import os; from supabase import create_client; create_client(os.environ['SUPABASE_URL'], os.environ['SUPABASE_SERVICE_KEY']).rpc('atualizar_indicadores').execute(); print('indicadores recalculados')"
+
       # KEEPALIVE: o GitHub desativa workflow agendado após 60 dias sem commit no
       # repo — foi o que parou a ingestão em 2026-11-25 sem ninguém perceber.
       # Reativar pela API a cada rodada zera esse contador sem precisar de commit.
