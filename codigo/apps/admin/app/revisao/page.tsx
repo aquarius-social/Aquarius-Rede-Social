@@ -1,135 +1,91 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
-import { KpiCard, Button } from '../../components/charts';
+import { Card, PageHeader, SectionLabel, Badge, Selo } from '../../components/ui';
+import { KpiCard } from '../../components/charts';
 import { Icon } from '../../components/Icon';
-import { FILA, CORRECOES } from '../../lib/demo/revisao';
+import { quarentena, haQuanto, type ItemQuarentena } from '../../lib/admin';
 
+// Revisão — duas filas:
+//  1. DADOS retidos pelo portão de qualidade (tabela `quarentena`) — REAL.
+//  2. POSTS gerados por IA (confiança < 0,65 ou nula → revisão humana) — não
+//     existe ainda: depende do Prometeus publicado e da tabela de posts.
 export default function Revisao() {
   const { theme } = useAdmTheme();
-  const [sel, setSel] = useState('v1');
-  const atual = FILA.find((f) => f.id === sel) ?? FILA[0];
+  const [q, setQ] = useState<ItemQuarentena[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+
+  useEffect(() => { quarentena(200).then((r) => { setQ(r); setSel(r[0]?.id ?? null); }).catch((e) => setErro(e?.message ?? 'Falha')); }, []);
+
+  const abertos = (q ?? []).filter((x) => !x.resolvido);
+  const porDim = abertos.reduce<Record<string, number>>((a, x) => ({ ...a, [x.dimensao]: (a[x.dimensao] ?? 0) + 1 }), {});
+  const atual = (q ?? []).find((x) => x.id === sel) ?? null;
 
   return (
     <>
-      <PageHeader
-        title="Revisão editorial"
-        subtitle="Cada post gerado por IA é conferido contra a fonte oficial antes de ir ao ar — e corrigido se algo escapar"
-        actions={<>
-          <Button variant="secondary" icon="gear">Regras editoriais</Button>
-          <Button variant="primary" icon="check">Aprovar revisados</Button>
-        </>}
-      />
+      <PageHeader title="Revisão" subtitle="Dados retidos pelo portão de qualidade antes de chegar ao app · posts de IA quando existirem" />
+      {erro ? <div style={{ marginBottom: 12, padding: '10px 14px', borderRadius: 10, background: theme.negSoft, color: theme.neg, fontSize: 12.5 }}>Falha ao ler o banco: {erro}</div> : null}
 
-      {/* Banner honesto */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 10, background: theme.warnSoft, marginBottom: 14 }}>
-        <Icon name="alert" size={15} color={theme.warn} />
-        <span style={{ fontSize: 12.5, color: theme.fg }}>
-          <b>Demonstração.</b> A fila de revisão se enche quando o agente <b>Prometeus</b> for ligado. O conteúdo abaixo ilustra o fluxo gerado-vs-fonte — não são posts reais.
-        </span>
-      </div>
-
-      {/* KPIs (demo) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 14 }}>
-        <KpiCard label="Na fila de revisão" value="11" sub="SLA 30 min por item" accent={theme.sky} icon="eye" />
-        <KpiCard label="Tempo médio de revisão" value="7 min" sub="caindo com o tempo" delta={-18.2} trend={[14, 12, 11, 10, 9, 8, 8, 7]} accent={theme.warn} icon="trend" />
-        <KpiCard label="Auto-aprovável" value="62%" sub="confiança IA ≥ 0,90" delta={4.1} trend={[54, 56, 57, 59, 60, 61, 62]} accent={theme.accent} icon="spark" />
-        <KpiCard label="Escalados ao chefe" value="2" sub="casos sensíveis" accent={theme.neg} icon="alert" />
+        <KpiCard label="Quarentena · em aberto" value={q ? String(abertos.length) : '…'} sub="fora da camada pública" accent={theme.warn} icon="alert" selo="real" />
+        <KpiCard label="Resolvidos" value={q ? String(q.length - abertos.length) : '…'} sub="liberados ou descartados" accent={theme.pos} icon="check" selo="real" />
+        <KpiCard label="Dimensões afetadas" value={q ? String(Object.keys(porDim).length) : '…'} sub={Object.keys(porDim).join(' · ') || '—'} accent={theme.sky} icon="eye" selo="real" />
+        <KpiCard label="Posts de IA na fila" value="—" sub="Prometeus não publicado" accent={theme.fgSubtle} icon="spark" />
       </div>
 
-      {/* Fila + Conferência */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 12, marginBottom: 14, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr', gap: 12, marginBottom: 14, alignItems: 'start' }}>
         <Card padding={0}>
-          <div style={{ padding: '14px 16px', borderBottom: `1px solid ${theme.border}` }}>
-            <SectionLabel>Fila · aguardando revisão</SectionLabel>
-          </div>
-          <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {FILA.map((f) => {
-              const on = f.id === atual.id;
-              const barCor = f.conf >= 70 ? theme.pos : theme.warn;
-              return (
-                <button key={f.id} onClick={() => setSel(f.id)} style={{ textAlign: 'left', padding: 12, borderRadius: 12, border: `1px solid ${on ? theme.sky : theme.border}`, background: on ? theme.hover : 'transparent', cursor: 'pointer' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                    <Badge tone="muted">{f.tipo}</Badge>
-                    {f.baixa ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 700, color: theme.warn }}><span style={{ width: 6, height: 6, borderRadius: 9999, background: theme.warn }} />baixa conf.</span> : null}
+          <div style={{ padding: '14px 16px', borderBottom: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', gap: 8 }}><SectionLabel>Quarentena de dados</SectionLabel><Selo tipo="real" /></div>
+          {q == null ? <div style={{ padding: 16, fontSize: 12, color: theme.fgMuted }}>…</div> : q.length === 0 ? (
+            <div style={{ padding: 16, fontSize: 12.5, color: theme.fgMuted }}>Nada retido. O portão de qualidade não segurou nenhum registro.</div>
+          ) : (
+            <div style={{ maxHeight: 520, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {q.map((x) => (
+                <button key={x.id} onClick={() => setSel(x.id)} style={{ textAlign: 'left', padding: 11, borderRadius: 10, border: `1px solid ${x.id === sel ? theme.sky : theme.border}`, background: x.id === sel ? theme.hover : 'transparent', cursor: 'pointer' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, flexWrap: 'wrap' }}>
+                    <Badge tone={x.resolvido ? 'pos' : 'warn'}>{x.resolvido ? 'resolvido' : 'aberto'}</Badge>
+                    <Badge tone="muted">{x.dimensao}</Badge>
+                    <span style={{ marginLeft: 'auto', fontSize: 10.5, color: theme.fgSubtle }}>{haQuanto(x.criado_em)}</span>
                   </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: theme.fg, lineHeight: 1.4, marginBottom: 10 }}>{f.headline}</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <div style={{ flex: 1, height: 6, borderRadius: 9999, background: theme.hover, overflow: 'hidden' }}>
-                      <div style={{ width: `${f.conf}%`, height: '100%', background: barCor, borderRadius: 9999 }} />
-                    </div>
-                    <span style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 11.5, fontWeight: 700, color: barCor }}>{f.conf}%</span>
-                  </div>
+                  <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 11.5, color: theme.fg }}>{x.fonte_chave}</div>
+                  <div style={{ marginTop: 4, fontSize: 12, color: theme.fgMuted, lineHeight: 1.4, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{x.motivo}</div>
                 </button>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </Card>
 
         <Card>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-            <SectionLabel>Conferência · texto gerado vs. fonte oficial</SectionLabel>
-            <span style={{ fontSize: 11, color: theme.fgSubtle }}>gerado há {atual.geradoHa}</span>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                <Icon name="spark" size={14} color={theme.accent} />
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: theme.accent }}>GERADO PELA IA</span>
+          <SectionLabel>Detalhe · motivo e registro retido</SectionLabel>
+          {atual ? (
+            <div style={{ marginTop: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12, fontSize: 12 }}>
+                {[['Fonte / chave', atual.fonte_chave], ['Camada', atual.camada], ['Dimensão', atual.dimensao], ['Retido em', new Date(atual.criado_em).toLocaleString('pt-BR')]].map(([k, v]) => (
+                  <div key={k}>
+                    <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: theme.fgSubtle }}>{k}</div>
+                    <div style={{ marginTop: 3, color: theme.fg, fontWeight: 600, wordBreak: 'break-all' }}>{v}</div>
+                  </div>
+                ))}
               </div>
-              <div style={{ fontSize: 13.5, color: theme.fg, lineHeight: 1.55 }}>{atual.ia}</div>
+              <div style={{ fontSize: 12.5, color: theme.fg, lineHeight: 1.5, marginBottom: 12 }}><b>Motivo:</b> {atual.motivo}</div>
+              <pre style={{ margin: 0, maxHeight: 320, overflow: 'auto', padding: 12, borderRadius: 10, background: theme.hover, fontSize: 11, lineHeight: 1.5, color: theme.fgMuted, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+                {JSON.stringify(atual.payload, null, 2)}
+              </pre>
+              <div style={{ marginTop: 10, fontSize: 11, color: theme.fgSubtle }}>Liberar/descartar pelo admin ainda não existe (ação privilegiada, entra com o audit_log). Hoje: migration nova.</div>
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                <Icon name="doc" size={14} color={theme.pos} />
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: theme.pos }}>FONTE OFICIAL</span>
-              </div>
-              <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 12, color: theme.fgMuted, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{atual.fonte}</div>
-              <div style={{ marginTop: 8, fontSize: 11, color: theme.fgSubtle }}>{atual.fonteRef}</div>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Button variant="primary" icon="check">Aprovar e publicar</Button>
-            <Button variant="secondary" icon="doc">Editar texto</Button>
-            <Button variant="secondary" icon="alert">Escalar ao chefe</Button>
-            <div style={{ flex: 1 }} />
-            <button style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 8, border: `1px solid ${theme.borderStrong}`, background: 'transparent', color: theme.neg, cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
-              <Icon name="x" size={14} color={theme.neg} />Rejeitar
-            </button>
-          </div>
+          ) : <div style={{ marginTop: 12, fontSize: 12.5, color: theme.fgMuted }}>Selecione um item.</div>}
         </Card>
       </div>
 
-      {/* Correções & retratações */}
-      <Card padding={0}>
-        <div style={{ padding: '14px 16px', borderBottom: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <SectionLabel>Correções & retratações · publicados</SectionLabel>
-            <div style={{ marginTop: 3, fontSize: 11.5, color: theme.fgMuted }}>Quando um erro escapa: corrige com nota, ou retrata e notifica quem interagiu.</div>
+      <Card>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+          <Icon name="spark" size={16} color={theme.fgMuted} />
+          <div style={{ fontSize: 12.5, color: theme.fgMuted, lineHeight: 1.55 }}>
+            <b style={{ color: theme.fg }}>Revisão editorial de posts:</b> quando o Prometeus gerar posts, todo post com confiança &lt; 0,65 ou
+            sem confiança entra aqui antes de publicar (princípio 5 do CLAUDE.md). Hoje não há posts — nem correções ou retratações.
           </div>
-          <Button variant="secondary" icon="alert">Abrir correção</Button>
         </div>
-        {CORRECOES.map((c, i) => (
-          <div key={c.titulo} style={{ display: 'flex', gap: 12, padding: '14px 16px', borderBottom: i < CORRECOES.length - 1 ? `1px solid ${theme.border}` : 'none' }}>
-            <div style={{ width: 30, height: 30, borderRadius: 8, background: c.tone === 'pos' ? theme.posSoft : theme.negSoft, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <Icon name={c.icon} size={15} color={c.tone === 'pos' ? theme.pos : theme.neg} />
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: theme.fg }}>{c.titulo}</span>
-                <Badge tone="muted">{c.tipo}</Badge>
-                <Badge tone={c.statusTone}>{c.status}</Badge>
-              </div>
-              <div style={{ fontSize: 12, color: theme.fg, lineHeight: 1.5 }}><b>Origem:</b> {c.origem}</div>
-              <div style={{ marginTop: 2, fontSize: 12, color: theme.fgMuted, lineHeight: 1.5 }}><b style={{ color: theme.fg }}>Ação:</b> {c.acao}</div>
-            </div>
-            <div style={{ textAlign: 'right', flexShrink: 0, fontSize: 11 }}>
-              <div style={{ fontWeight: 700, color: theme.fg }}>{c.autor}</div>
-              <div style={{ marginTop: 2, color: theme.fgSubtle }}>{c.quando}</div>
-            </div>
-          </div>
-        ))}
       </Card>
     </>
   );

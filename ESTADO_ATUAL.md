@@ -60,6 +60,17 @@ Atualização: 2026-12-03.
 - **Agenda futura**: a coleta de eventos parava em "hoje" → nunca havia "próximos". Agora estende
   `AQUARIUS_EVENTOS_FUTURO_DIAS` (padrão 30) à frente.
 
+### Admin ligado ao banco (2026-12-03, `0043`)
+- Funções `admin_*` (SECURITY DEFINER, recusam quem não está em `admin_roles`): painel de contas/“seguir”,
+  contas por dia, mais seguidos, equipe, quarentena, saúde dos pipelines (MV `admin_saude_base`,
+  recalculada em `atualizar_indicadores()`, ~28 s, timeout próprio de 180 s).
+- Telas reais: Visão geral, Pipelines (estado = frescor × cadência), Usuários, Engajamento, Equipe,
+  Revisão (quarentena), Configurações (time). Contadores fixos da barra lateral removidos.
+- Sem fonte (mostram isso; layout do protótipo só sob clique, marcado como amostra): Feed, Stories,
+  Moderação, Audiências, Prometeus, Auditoria, Flags. Dependem de Prometeus publicado, tabelas de
+  posts/denúncias/audit_log/flags e analytics de produto.
+- Corrigido: Configurações dizia “Siga Brasil conectado” — não há coletor do Siga Brasil.
+
 ### Ainda aberto (dados)
 - Emendas de bancada "Sem informação" 2018–2020 sem autor (honesto; não há sinal na fonte).
 - PLS complementar pré-2019 entra como PL (a fonte não distingue).
@@ -69,7 +80,6 @@ Atualização: 2026-12-03.
 - A recarga semanal não REMOVE emendas que saem da fonte (como as 14 de 2026) — hoje é conferência manual.
 - Lideranças só da composição ATUAL (a fonte não dá histórico); partido que lidera via bloco não aparece.
 - Agenda cobre só comissões; Plenário fica no Calendário geral.
-- Admin: telas de demonstração ainda não ligadas ao banco.
 
 ## ⚠️ Correções de 2026-11-30 (auditoria de acessos — prevalecem sobre o texto abaixo)
 

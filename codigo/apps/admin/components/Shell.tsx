@@ -1,10 +1,12 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAdmTheme } from '../lib/theme';
 import { useAuth } from '../lib/auth';
 import { Icon, type IconName } from './Icon';
+import { painel, saudePipelines } from '../lib/admin';
+import { medir } from '../lib/pipelines';
 
 const PAPEL_LABEL: Record<string, string> = {
   superadmin: 'Superadmin', editor_chefe: 'Editor-chefe', editor: 'Editor', moderador: 'Moderador',
@@ -18,14 +20,14 @@ type NavItem =
 const NAV: NavItem[] = [
   { kind: 'section', label: 'Painel' },
   { kind: 'item', id: 'overview', href: '/', icon: 'grid', label: 'Visão geral' },
-  { kind: 'item', id: 'pipelines', href: '/pipelines', icon: 'pipe', label: 'Pipelines', badge: { tone: 'warn', text: '2' } },
+  { kind: 'item', id: 'pipelines', href: '/pipelines', icon: 'pipe', label: 'Pipelines' },
   { kind: 'section', label: 'Conteúdo' },
-  { kind: 'item', id: 'feed', href: '/feed', icon: 'list', label: 'Feed & Posts', badge: { tone: 'warn', text: '11' } },
+  { kind: 'item', id: 'feed', href: '/feed', icon: 'list', label: 'Feed & Posts' },
   { kind: 'item', id: 'stories', href: '/stories', icon: 'star', label: 'Stories da IA' },
-  { kind: 'item', id: 'revisao', href: '/revisao', icon: 'eye', label: 'Revisão editorial', badge: { tone: 'warn', text: '11' } },
-  { kind: 'item', id: 'moderacao', href: '/moderacao', icon: 'shield', label: 'Moderação', badge: { tone: 'neg', text: '9' } },
+  { kind: 'item', id: 'revisao', href: '/revisao', icon: 'eye', label: 'Revisão' },
+  { kind: 'item', id: 'moderacao', href: '/moderacao', icon: 'shield', label: 'Moderação' },
   { kind: 'section', label: 'Inteligência' },
-  { kind: 'item', id: 'prometeus', href: '/prometeus', icon: 'spark', label: 'Prometeus IA', badge: { tone: 'accent', text: '7' } },
+  { kind: 'item', id: 'prometeus', href: '/prometeus', icon: 'spark', label: 'Prometeus IA' },
   { kind: 'section', label: 'Comunidade' },
   { kind: 'item', id: 'usuarios', href: '/usuarios', icon: 'users', label: 'Usuários' },
   { kind: 'item', id: 'engajamento', href: '/engajamento', icon: 'trend', label: 'Engajamento' },
@@ -61,6 +63,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const { session, papel, sair } = useAuth();
   const path = usePathname();
   const [colapsado, setColapsado] = useState(false);
+  // Contadores da barra lateral: só os que o banco mede (0043). Nada de número fixo.
+  const [contador, setContador] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!session) return;
+    painel().then((p) => setContador((c) => ({ ...c, revisao: p.quarentena_aberta }))).catch(() => {});
+    saudePipelines().then((sd) => setContador((c) => ({
+      ...c, pipelines: medir(sd).filter((x) => x.areas.length && x.estado !== 'ok').length,
+    }))).catch(() => {});
+  }, [session]);
   const email = session?.user?.email ?? '';
   const iniciais = email.slice(0, 2).toUpperCase() || 'AQ';
   const w = colapsado ? 68 : 236;
@@ -89,7 +100,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <Link key={n.id} href={n.href} title={n.label} style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '9px 10px', borderRadius: 9, fontSize: 13, fontWeight: path === n.href ? 700 : 500, color: path === n.href ? theme.fg : theme.fgMuted, background: path === n.href ? theme.hover : 'transparent', marginBottom: 1, justifyContent: colapsado ? 'center' : 'flex-start' }}>
                 <Icon name={n.icon} size={17} color={path === n.href ? theme.sky : theme.fgMuted} />
                 {!colapsado ? <span style={{ flex: 1 }}>{n.label}</span> : null}
-                {!colapsado && n.badge ? <Badge tone={n.badge.tone} text={n.badge.text} /> : null}
+                {!colapsado && contador[n.id] ? <Badge tone="warn" text={String(contador[n.id])} /> : !colapsado && n.badge ? <Badge tone={n.badge.tone} text={n.badge.text} /> : null}
               </Link>
             ),
           )}

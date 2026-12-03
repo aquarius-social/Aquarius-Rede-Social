@@ -1,20 +1,19 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, Selo } from '../../components/ui';
+import { equipe, type MembroEquipe } from '../../lib/admin';
 import { Icon } from '../../components/Icon';
 
-const TIME = [
-  { av: 'MS', nome: 'Mariana Souza', email: 'mariana@base.aq', papel: 'Superadmin', tone: 'accent' as const },
-  { av: 'PH', nome: 'Pedro Henrique', email: 'pedro@base.aq', papel: 'Operador', tone: 'muted' as const },
-  { av: 'RV', nome: 'Rodrigo Vieira', email: 'rodrigo@base.aq', papel: 'Operador', tone: 'muted' as const },
-  { av: 'CM', nome: 'Carla Mendes', email: 'carla@base.aq', papel: 'Auditor', tone: 'warn' as const },
-];
 
 // Ordem/nomes do protótipo; STATUS honesto: conectado = de fato em uso; planejado = ainda não integrado.
 const INTEGRACOES: { nome: string; status: 'conectado' | 'planejado' }[] = [
   { nome: 'API Câmara dos Deputados', status: 'conectado' },
   { nome: 'API Senado Federal', status: 'conectado' },
-  { nome: 'Siga Brasil', status: 'conectado' },
+  { nome: 'Portal da Transparência (emendas, CSV)', status: 'conectado' },
+  { nome: 'Siga Brasil', status: 'planejado' },
+  { nome: 'GitHub Actions · ingestão agendada', status: 'conectado' },
+  { nome: 'Vercel · app e admin', status: 'conectado' },
   { nome: 'WhatsApp Business · Meta', status: 'planejado' },
   { nome: 'OpenAI · Tentáculo B/C', status: 'planejado' },
   { nome: 'Anthropic · Tentáculo A', status: 'planejado' },
@@ -24,6 +23,8 @@ const INTEGRACOES: { nome: string; status: 'conectado' | 'planejado' }[] = [
 
 export default function Settings() {
   const { theme } = useAdmTheme();
+  const [time, setTime] = useState<MembroEquipe[] | null>(null);
+  useEffect(() => { equipe().then(setTime).catch(() => setTime([])); }, []);
 
   return (
     <>
@@ -33,21 +34,20 @@ export default function Settings() {
         {/* Time */}
         <Card padding={0}>
           <div style={{ padding: '14px 18px', borderBottom: `1px solid ${theme.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <SectionLabel>Time · Base Aquarius</SectionLabel>
-            <Badge tone="muted">ilustrativo</Badge>
+            <SectionLabel>Time · acesso ao admin</SectionLabel>
+            <Selo tipo="real" />
           </div>
-          {TIME.map((m, i) => (
-            <div key={m.email} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', borderBottom: i < TIME.length - 1 ? `1px solid ${theme.border}` : 'none' }}>
-              <span style={{ width: 36, height: 36, borderRadius: 9999, background: 'linear-gradient(135deg,#0D2B5E,#2E7DD1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{m.av}</span>
+          {(time ?? []).map((m, i, arr) => (
+            <div key={m.user_id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px', borderBottom: i < arr.length - 1 ? `1px solid ${theme.border}` : 'none' }}>
+              <span style={{ width: 36, height: 36, borderRadius: 9999, background: 'linear-gradient(135deg,#0D2B5E,#2E7DD1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{(m.email ?? '?').slice(0, 2).toUpperCase()}</span>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: theme.fg }}>{m.nome}</div>
-                <div style={{ marginTop: 2, fontFamily: 'var(--font-mono), monospace', fontSize: 11.5, color: theme.fgSubtle }}>{m.email}</div>
+                <div style={{ fontFamily: 'var(--font-mono), monospace', fontSize: 12.5, fontWeight: 600, color: theme.fg }}>{m.email ?? '(sem e-mail)'}</div>
               </div>
-              <Badge tone={m.tone}>{m.papel}</Badge>
+              <Badge tone="accent">{m.papel}</Badge>
             </div>
           ))}
           <div style={{ padding: '12px 18px', fontSize: 11.5, color: theme.fgSubtle, lineHeight: 1.5 }}>
-            O time real depende da auth/role de admin (backlog). Ver também “Equipe & Permissões”.
+            Membros de admin_roles. Detalhes em “Equipe & Permissões”.
           </div>
         </Card>
 
