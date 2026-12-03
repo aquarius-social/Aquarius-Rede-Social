@@ -71,6 +71,19 @@ Atualização: 2026-12-03.
   posts/denúncias/audit_log/flags e analytics de produto.
 - Corrigido: Configurações dizia “Siga Brasil conectado” — não há coletor do Siga Brasil.
 
+### 🔴 Segurança — auditoria do banco (2026-12-03, `0044`)
+- **Corrigido (crítico):** `anon`/`authenticated` tinham INSERT/UPDATE/DELETE em todas as tabelas e
+  views; as views `*_publica` são SECURITY DEFINER e 10 são auto-atualizáveis → **qualquer pessoa com a
+  chave anônima podia alterar/apagar emendas, proposições, tramitações etc. pela API** (confirmado:
+  `update lideranca_publica` como anon alterou 308 linhas, desfeito). `0044` revoga toda escrita pública
+  (exceto `follows` p/ logado, limitada por RLS) e os privilégios padrão de objetos futuros.
+  Verificado pela API real: PATCH/DELETE/POST → 401; leituras públicas e RPC pública → 200.
+- [Provável] não há como saber se alguém explorou antes: não há audit_log e o Postgres não registra
+  DML do PostgREST por padrão. A reconciliação de emendas (R$ 0,00 em 02/12) e a recarga semanal
+  sobrescrevem qualquer alteração nas tabelas cobertas pela ingestão.
+- Restam (baixo risco): 24 views SECURITY DEFINER (só leitura de dado público agora); `btree_gist` no
+  schema public; proteção de senha vazada desligada (login é OTP). Sem segredos no histórico do Git.
+
 ### Ainda aberto (dados)
 - Emendas de bancada "Sem informação" 2018–2020 sem autor (honesto; não há sinal na fonte).
 - PLS complementar pré-2019 entra como PL (a fonte não distingue).
