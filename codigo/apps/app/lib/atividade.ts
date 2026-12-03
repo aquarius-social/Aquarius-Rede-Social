@@ -223,3 +223,71 @@ export async function proposicoesPartido(sigla: string, limite = 40): Promise<Re
   const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
   return { linhas: rows.map(mapProp), total: count ?? rows.length, comoProponente: count ?? rows.length, frescor };
 }
+
+export interface OrgaoMembro {
+  casa: string; orgaoIdFonte: string; sigla: string | null; nome: string; cargo: string;
+  dataInicio: string; dataFim: string | null; vigente: boolean; sourceUrl: string | null;
+}
+
+/** Comissões de que o parlamentar é/foi membro (migration 0042). */
+export async function orgaosParlamentar(id: string): Promise<{ linhas: OrgaoMembro[]; frescor: string | null }> {
+  const { data, error } = await supabase.from('orgao_membro_publico')
+    .select('casa, orgao_id_fonte, orgao_sigla, orgao_nome, cargo, data_inicio, data_fim, vigente, source_url, synced_at')
+    .eq('parlamentar_id', id).order('data_inicio', { ascending: false }).limit(300);
+  if (error) throw error;
+  const rows = (data ?? []) as any[];
+  const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
+  return {
+    linhas: rows.map((r) => ({
+      casa: r.casa, orgaoIdFonte: r.orgao_id_fonte, sigla: r.orgao_sigla, nome: r.orgao_nome, cargo: r.cargo,
+      dataInicio: r.data_inicio, dataFim: r.data_fim, vigente: !!r.vigente, sourceUrl: r.source_url,
+    })),
+    frescor,
+  };
+}
+
+export interface EventoAgenda {
+  id: string; titulo: string | null; tipo: string | null; inicio: string | null; situacao: string | null;
+  orgao: string | null; local: string | null; url: string | null; cargo: string | null;
+}
+
+/** Agenda = eventos dos órgãos de que era membro NA DATA do evento (0042). */
+export async function agendaParlamentar(id: string, limite = 40): Promise<{ proximos: EventoAgenda[]; recentes: EventoAgenda[] }> {
+  const agora = new Date().toISOString();
+  const cols = 'evento_id, titulo, tipo, data_hora_inicio, situacao, orgao_sigla, local, url, cargo_no_orgao';
+  const [prox, rec] = await Promise.all([
+    supabase.from('agenda_parlamentar_publica').select(cols).eq('parlamentar_id', id)
+      .gte('data_hora_inicio', agora).order('data_hora_inicio', { ascending: true }).limit(limite),
+    supabase.from('agenda_parlamentar_publica').select(cols).eq('parlamentar_id', id)
+      .lt('data_hora_inicio', agora).order('data_hora_inicio', { ascending: false }).limit(limite),
+  ]);
+  if (prox.error) throw prox.error;
+  if (rec.error) throw rec.error;
+  const map = (r: any): EventoAgenda => ({
+    id: r.evento_id, titulo: r.titulo, tipo: r.tipo, inicio: r.data_hora_inicio, situacao: r.situacao,
+    orgao: r.orgao_sigla, local: r.local, url: r.url, cargo: r.cargo_no_orgao,
+  });
+  return { proximos: (prox.data ?? []).map(map), recentes: (rec.data ?? []).map(map) };
+}
+
+export interface Lideranca {
+  parlamentarId: string | null; nome: string; tipo: string; unidade: string | null; casa: string;
+  ordemVice: number | null; dataDesignacao: string | null;
+}
+
+/** Lideranças ATUAIS cuja unidade é o partido (fotografia de /composicao/lideranca). */
+export async function liderancasPartido(sigla: string): Promise<{ linhas: Lideranca[]; frescor: string | null }> {
+  const { data, error } = await supabase.from('lideranca_publica')
+    .select('parlamentar_id, nome_parlamentar, tipo, unidade, casa, ordem_vice, data_designacao, synced_at')
+    .eq('sigla_unidade', sigla);
+  if (error) throw error;
+  const rows = (data ?? []) as any[];
+  const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
+  const linhas = rows.map((r) => ({
+    parlamentarId: r.parlamentar_id, nome: r.nome_parlamentar, tipo: r.tipo, unidade: r.unidade, casa: r.casa,
+    ordemVice: r.ordem_vice, dataDesignacao: r.data_designacao,
+  }));
+  // Casa (CD, SF, CN), depois líder antes de vice, depois ordem do vice.
+  linhas.sort((a, b) => a.casa.localeCompare(b.casa) || (a.ordemVice ?? 0) - (b.ordemVice ?? 0) || a.tipo.localeCompare(b.tipo));
+  return { linhas, frescor };
+}

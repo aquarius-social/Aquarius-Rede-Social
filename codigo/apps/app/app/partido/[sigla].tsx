@@ -13,7 +13,7 @@ import {
   AlignmentBar, AIPill, BottomNav, Icon, FollowButton,
 } from '../../components/base';
 import { PARTIDO_COR } from '../../lib/mock';
-import { coesaoPartido, presencaGrupo, proposicoesPartido, type ResumoProposicoes } from '../../lib/atividade';
+import { coesaoPartido, presencaGrupo, proposicoesPartido, liderancasPartido, type ResumoProposicoes, type Lideranca } from '../../lib/atividade';
 
 type Coesao = Awaited<ReturnType<typeof coesaoPartido>>;
 type Presenca = Awaited<ReturnType<typeof presencaGrupo>>;
@@ -207,12 +207,50 @@ function TabLiderancas({ sigla, coesao }: { sigla: string; coesao: Coesao | null
         <Text style={{ marginTop: 4, lineHeight: 15, fontSize: 10.5, color: cor.muted }}>Posição do partido = opção mais votada pelos membros (sigla na época) em cada votação nominal aberta.</Text>
       </Card>
       <View style={{ height: 14 }} />
-      <Card padding={16}>
-        <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto, marginBottom: 6 }}>Lideranças em coleta</Text>
-        <Text style={st.vazio}>Líder e vice-líderes na Câmara e no Senado estão sendo carregados das fontes oficiais.</Text>
-      </Card>
+      <SectionHeader title="Lideranças atuais" sub="líder e vice-líderes do partido" />
+      <CardLiderancas sigla={sigla} />
       <Fonte texto="Câmara dos Deputados / Senado Federal · votos nominais · dado real" />
     </View>
+  );
+}
+
+const CASA_LID: Record<string, string> = { CD: 'Câmara', SF: 'Senado', CN: 'Congresso' };
+
+function CardLiderancas({ sigla }: { sigla: string }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  const [d, setD] = useState<{ linhas: Lideranca[]; frescor: string | null } | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    liderancasPartido(sigla).then((r) => { if (vivo) setD(r); }).catch((e) => { if (vivo) setErro(e?.message ?? 'Falha'); });
+    return () => { vivo = false; };
+  }, [sigla]);
+  if (!d) return <Card padding={14}>{erro ? <Text style={st.erro}>{erro}</Text> : <ActivityIndicator color={cor.blue} />}</Card>;
+  if (!d.linhas.length) return <Card padding={14}><Text style={st.vazio}>A fonte oficial não lista liderança atual do {sigla} (pode atuar dentro de um bloco).</Text></Card>;
+  return (
+    <Card padding={0}>
+      {d.linhas.map((l, i) => {
+        const linha = (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11 }}>
+            <Avatar nome={l.nome} size={36} />
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={{ fontSize: 13.5, fontFamily: fonte.b, color: cor.texto }}>{l.nome}</Text>
+              <Text style={{ fontSize: 11, color: cor.muted }}>{l.tipo} · {CASA_LID[l.casa] ?? l.casa}</Text>
+            </View>
+            {l.parlamentarId ? <Icon name="chevR" size={15} color={cor.mutedSoft} /> : null}
+          </View>
+        );
+        return (
+          <View key={`${l.casa}-${l.tipo}-${l.nome}-${i}`}>
+            {l.parlamentarId ? (
+              <Link href={{ pathname: '/parlamentar/[id]', params: { id: l.parlamentarId } }} asChild><Pressable>{linha}</Pressable></Link>
+            ) : linha}
+            {i < d.linhas.length - 1 ? <Divider inset={58} /> : null}
+          </View>
+        );
+      })}
+      <Text style={[st.fonte, { paddingHorizontal: 11, paddingBottom: 10 }]}>Senado Federal · composição de lideranças · {frescor(d.frescor)}</Text>
+    </Card>
   );
 }
 

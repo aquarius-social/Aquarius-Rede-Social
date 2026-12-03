@@ -1,0 +1,42 @@
+name: Carga de comissões e lideranças
+
+# Comissões de cada parlamentar (Câmara: orgaosDeputados-L{leg}.csv; Senado:
+# /senador/{cod}/comissoes) e lideranças atuais (fotografia). Migration 0042.
+on:
+  workflow_dispatch:
+    inputs:
+      partes:
+        description: 'Partes (camara,senado,liderancas)'
+        type: string
+        default: 'camara,senado,liderancas'
+
+concurrency:
+  group: backfill-orgaos
+  cancel-in-progress: false
+
+jobs:
+  carga:
+    name: Comissões e lideranças
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+      - name: Carga
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_ORGAOS_PARTES: ${{ github.event.inputs.partes }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."; exit 1
+          fi
+          python run_orgaos.py | tee saida.log
+          if grep -q "ERRO em" saida.log; then exit 1; fi

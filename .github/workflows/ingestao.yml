@@ -115,6 +115,17 @@ jobs:
           AQUARIUS_AUTORIA_CASA=camara AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
           AQUARIUS_AUTORIA_CASA=senado AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
 
+      # Comissões (legislatura atual) e lideranças: só na rodada COMPLETA semanal.
+      - name: Comissões e lideranças (semanal)
+        if: steps.modo.outputs.completo == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_ORGAOS_LEGISLATURAS: '57'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          python run_orgaos.py
+
       # Indicadores derivados (migration 0037): alinhamento/coesão são uma view
       # MATERIALIZADA sobre os votos nominais — recalcula depois de cada ingestão.
       - name: Recalcular indicadores (alinhamento e coesão)
