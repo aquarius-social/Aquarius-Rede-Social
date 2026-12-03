@@ -337,6 +337,24 @@ class TestOrquestrador(unittest.TestCase):
         self.assertEqual(r.tramitacoes_salvas, 0)
         self.assertEqual(len(banco.tabelas.get("tramitacao", [])), 0)
 
+    def test_eventos_janela_estende_ao_futuro(self):
+        """Agenda: com dias futuros, o Senado consulta também o mês seguinte."""
+        http = _mundo()
+        http.por_url[f"{SBASE}/comissao/agenda/mes/202307"] = _Resp(200, {"AgendaReuniao": {
+            "reunioes": {"reuniao": []}}})
+        ingerir(http, FakeBanco(), ate=date(2023, 6, 30), janela=JanelaMovel(dias=30),
+                id_legislatura=57, coletar_senado=True, coletar_eventos=True,
+                eventos_dias_futuros=30, baixar_ceaps=lambda url: "", anos_ceaps=[])
+        self.assertIn(f"{SBASE}/comissao/agenda/mes/202307", http.chamadas)
+
+    def test_eventos_sem_futuro_para_em_ate(self):
+        """Default 0: nenhuma consulta além do mês de `ate` (comportamento anterior)."""
+        http = _mundo()
+        ingerir(http, FakeBanco(), ate=date(2023, 6, 30), janela=JanelaMovel(dias=30),
+                id_legislatura=57, coletar_senado=True, coletar_eventos=True,
+                baixar_ceaps=lambda url: "", anos_ceaps=[])
+        self.assertNotIn(f"{SBASE}/comissao/agenda/mes/202307", http.chamadas)
+
     def test_data_apresentacao_persistida_como_date(self):
         http = _mundo()
         banco = FakeBanco()

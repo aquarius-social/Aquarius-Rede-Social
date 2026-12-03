@@ -46,6 +46,20 @@ Atualização: 2026-12-03.
   agendados (o GitHub os desativa após 60 dias sem commit — foi o que parou a ingestão em 25/nov).
 - **Retry de HTTP 520–524** do Cloudflare (derrubava anos inteiros de backfill sem re-tentativa).
 
+### Feito em 2026-12-03 (tarde) — perfil e partido sem placeholder
+- **App lendo o banco em todas as abas do perfil e do partido** (PRs #31–#34): votações, presença
+  (mensal), alinhamento, discursos, proposições, órgãos, agenda; partido: coesão, presença da bancada,
+  proposições, lideranças. Onde não há dado, a tela diz isso, em vez de mostrar exemplo.
+- **Indicadores** (`0037`–`0040`): alinhamento/coesão (MV recalculada após cada ingestão), presença só
+  em sessões com lista (`0038`), sem licenciados (`0039`), índice em `voto_nominal(perfil_id)` (`0040`).
+- **Autoria de proposições** (`0041`): Câmara 2018–2026 carregada pelo CSV oficial (~77,6 mil autorias,
+  ~42,6 mil proposições); Senado em backfill (run 47160667814, 3 anos por vez, resumível).
+- **Comissões e lideranças** (`0042`): `orgao_membro` = Câmara L55–L57 (45.538) + Senado (15.925, 475
+  senadores consultados, 0 falhas); `lideranca` = fotografia atual (308; 9 sem perfil). **Agenda do
+  parlamentar** é derivada: eventos dos órgãos em que era membro NA DATA (§4). Semanal na rodada completa.
+- **Agenda futura**: a coleta de eventos parava em "hoje" → nunca havia "próximos". Agora estende
+  `AQUARIUS_EVENTOS_FUTURO_DIAS` (padrão 30) à frente.
+
 ### Ainda aberto (dados)
 - Emendas de bancada "Sem informação" 2018–2020 sem autor (honesto; não há sinal na fonte).
 - PLS complementar pré-2019 entra como PL (a fonte não distingue).
@@ -53,6 +67,9 @@ Atualização: 2026-12-03.
 - Top-up conhecido: votações da Câmara 2020 (1.470).
 - Emendas anteriores a 2018 não carregadas (escopo 2018–2026).
 - A recarga semanal não REMOVE emendas que saem da fonte (como as 14 de 2026) — hoje é conferência manual.
+- Lideranças só da composição ATUAL (a fonte não dá histórico); partido que lidera via bloco não aparece.
+- Agenda cobre só comissões; Plenário fica no Calendário geral.
+- Admin: telas de demonstração ainda não ligadas ao banco.
 
 ## ⚠️ Correções de 2026-11-30 (auditoria de acessos — prevalecem sobre o texto abaixo)
 

@@ -95,6 +95,7 @@ def main() -> None:
         coletar_discursos=_flag("AQUARIUS_DISCURSOS"),
         # Eventos das duas casas (agenda legislativa). Padrão ligado.
         coletar_eventos=_flag("AQUARIUS_EVENTOS"),
+        eventos_dias_futuros=int(os.environ.get("AQUARIUS_EVENTOS_FUTURO_DIAS", "30")),
         # Despesas CEAPS do Senado (Área A): CSV anual. Anos via AQUARIUS_CEAPS_ANOS
         # ("2024,2025"); vazio = ano corrente. Só roda com o Senado ligado.
         baixar_ceaps=baixar_ceaps_urllib,
