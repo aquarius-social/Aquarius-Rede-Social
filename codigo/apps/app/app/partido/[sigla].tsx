@@ -13,7 +13,7 @@ import {
   AlignmentBar, AIPill, BottomNav, Icon, FollowButton,
 } from '../../components/base';
 import { PARTIDO_COR } from '../../lib/mock';
-import { coesaoPartido, presencaGrupo } from '../../lib/atividade';
+import { coesaoPartido, presencaGrupo, proposicoesPartido, type ResumoProposicoes } from '../../lib/atividade';
 
 type Coesao = Awaited<ReturnType<typeof coesaoPartido>>;
 type Presenca = Awaited<ReturnType<typeof presencaGrupo>>;
@@ -126,7 +126,7 @@ export default function PartidoScreen() {
 
         {tab === 'membros' && <TabMembros membros={membros} camara={camara} senado={senado} ufs={ufs} pres={pres} />}
         {tab === 'liderancas' && <TabLiderancas sigla={pt.sigla_atual} coesao={coesao} />}
-        {tab === 'proposicoes' && <TabProposicoes />}
+        {tab === 'proposicoes' && <TabProposicoes sigla={pt.sigla_atual} />}
         {tab === 'emendas' && <TabEmendas emd={emd} />}
       </ScrollView>
       <BottomNav active="explorar" />
@@ -216,15 +216,32 @@ function TabLiderancas({ sigla, coesao }: { sigla: string; coesao: Coesao | null
   );
 }
 
-/* ── PROPOSIÇÕES ── */
-function TabProposicoes() {
+/* ── PROPOSIÇÕES (REAL) ── */
+function TabProposicoes({ sigla }: { sigla: string }) {
   const { cor, st } = useTemaEstilos(criarSt);
+  const [d, setD] = useState<ResumoProposicoes | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    proposicoesPartido(sigla).then((r) => { if (vivo) setD(r); }).catch((e) => { if (vivo) setErro(e?.message ?? 'Falha'); });
+    return () => { vivo = false; };
+  }, [sigla]);
+  if (!d) return <View style={{ padding: 14 }}>{erro ? <Text style={st.erro}>{erro}</Text> : <ActivityIndicator color={cor.blue} />}</View>;
   return (
     <View style={{ padding: 14 }}>
-      <Card padding={16}>
-        <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto, marginBottom: 6 }}>Autoria de proposições em coleta</Text>
-        <Text style={st.vazio}>As proposições já estão na base; a autoria (quais foram apresentadas por membros do partido) está sendo carregada dos arquivos oficiais.</Text>
+      <SectionHeader title={`${d.total} proposições apresentadas`} sub={`autor principal filiado ao ${sigla} na época`} />
+      <Card padding={0}>
+        {d.linhas.length === 0 ? <Text style={[st.vazio, { padding: 14 }]}>Nenhuma proposição na base.</Text> : d.linhas.map((pl, i) => (
+          <View key={pl.proposicaoId}>
+            <View style={{ padding: 14 }}>
+              <Text style={st.plNum}>{pl.identificador ?? pl.tipo}</Text>
+              <Text style={st.plEmenta} numberOfLines={2}>{pl.ementa ?? 'Ementa não publicada pela fonte.'}</Text>
+            </View>
+            {i < d.linhas.length - 1 ? <Divider inset={14} /> : null}
+          </View>
+        ))}
       </Card>
+      <Fonte texto={`Câmara: proposicoesAutores · Senado: autoria do processo · ${frescor(d.frescor)}`} />
     </View>
   );
 }

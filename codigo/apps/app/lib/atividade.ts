@@ -173,3 +173,53 @@ export async function presencaGrupo(ids: string[]): Promise<{ pct: number | null
   }
   return { pct: convocadas ? Math.round((1000 * presencas) / convocadas) / 10 : null, presencas, convocadas };
 }
+
+export interface ProposicaoAutoria {
+  proposicaoId: string;
+  identificador: string | null;
+  tipo: string | null;
+  ementa: string | null;
+  situacao: string | null;
+  dataApresentacao: string | null;
+  proponente: boolean;
+  casa: string | null;
+  inteiroTeorUrl: string | null;
+}
+
+export interface ResumoProposicoes { linhas: ProposicaoAutoria[]; total: number; comoProponente: number; frescor: string | null }
+
+function mapProp(r: any): ProposicaoAutoria {
+  return {
+    proposicaoId: r.proposicao_id, identificador: r.identificador, tipo: r.tipo, ementa: r.ementa,
+    situacao: r.situacao, dataApresentacao: r.data_apresentacao, proponente: !!r.proponente,
+    casa: r.casa_origem, inteiroTeorUrl: r.inteiro_teor_url,
+  };
+}
+
+const COLS_PROP = 'proposicao_id, identificador, tipo, ementa, situacao, data_apresentacao, proponente, casa_origem, inteiro_teor_url, synced_at';
+
+/** Proposições de que o parlamentar é autor ou coautor (migration 0041). */
+export async function proposicoesParlamentar(id: string, limite = 60): Promise<ResumoProposicoes> {
+  const [lista, prop] = await Promise.all([
+    supabase.from('proposicao_autoria_publica').select(COLS_PROP, { count: 'exact' })
+      .eq('parlamentar_id', id).order('data_apresentacao', { ascending: false }).limit(limite),
+    supabase.from('proposicao_autoria_publica').select('proposicao_id', { count: 'exact', head: true })
+      .eq('parlamentar_id', id).eq('proponente', true),
+  ]);
+  if (lista.error) throw lista.error;
+  if (prop.error) throw prop.error;
+  const rows = (lista.data ?? []) as any[];
+  const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
+  return { linhas: rows.map(mapProp), total: lista.count ?? rows.length, comoProponente: prop.count ?? 0, frescor };
+}
+
+/** Proposições apresentadas (proponente) por membros do partido, pela sigla NA ÉPOCA. */
+export async function proposicoesPartido(sigla: string, limite = 40): Promise<ResumoProposicoes> {
+  const { data, error, count } = await supabase.from('proposicao_autoria_publica').select(COLS_PROP, { count: 'exact' })
+    .eq('partido_sigla_na_epoca', sigla).eq('proponente', true)
+    .order('data_apresentacao', { ascending: false }).limit(limite);
+  if (error) throw error;
+  const rows = (data ?? []) as any[];
+  const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
+  return { linhas: rows.map(mapProp), total: count ?? rows.length, comoProponente: count ?? rows.length, frescor };
+}
