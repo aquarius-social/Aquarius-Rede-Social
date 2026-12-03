@@ -9,6 +9,10 @@ interface AuthCtx {
   isAdmin: boolean;        // consta em admin_roles
   papel: string | null;    // papel do admin (superadmin, editor_chefe, …)
   enviarLink: (email: string) => Promise<void>;
+  // O e-mail do Supabase é COMPARTILHADO com o app (que usa código de 6 dígitos);
+  // então o admin precisa aceitar o CÓDIGO — o link sozinho deixava o operador
+  // preso na tela "Link enviado" (relato 2026-12-03).
+  verificarCodigo: (email: string, codigo: string) => Promise<void>;
   sair: () => Promise<void>;
 }
 
@@ -49,10 +53,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
+  const verificarCodigo = async (email: string, codigo: string) => {
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: codigo.replace(/\D/g, ''),
+      type: 'email',
+    });
+    if (error) throw error;
+  };
+
   const sair = async () => { await supabase.auth.signOut(); };
 
   return (
-    <Ctx.Provider value={{ session, carregando, isAdmin: papel != null, papel, enviarLink, sair }}>
+    <Ctx.Provider value={{ session, carregando, isAdmin: papel != null, papel, enviarLink, verificarCodigo, sair }}>
       {children}
     </Ctx.Provider>
   );
