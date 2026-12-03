@@ -35,7 +35,7 @@ par (votação, deputado), gravado como `id_na_fonte = "{votacao}:{deputado}"`.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from camara import proposicoes as prop_mod
 from camara.coletivos import (
@@ -195,6 +195,10 @@ def ingerir(
     legislatura_senado: int | None = None,
     coletar_discursos: bool = False,
     coletar_eventos: bool = False,
+    # A agenda é o único dado com FUTURO: a fonte publica reuniões já marcadas.
+    # Sem estender a janela, só se coletava até hoje e a agenda nunca mostrava
+    # "próximos". Default 0 preserva o comportamento anterior.
+    eventos_dias_futuros: int = 0,
     # Área-flags para caber no Free/priorizar (o app lê da camada ouro, não do
     # bronze; áreas grandes ficam opt-out quando o espaço é escasso).
     persistir_bronze: bool = True,
@@ -616,6 +620,7 @@ def ingerir(
     eventos_salvos = 0
     if coletar_eventos:
         ev_ini, ev_fim = janela.intervalo(ate)
+        ev_fim = ev_fim + timedelta(days=max(0, eventos_dias_futuros))
         rev = rodada_eventos(
             cliente_http, data_inicio=ev_ini.isoformat(), data_fim=ev_fim.isoformat(),
             canario_validado=canario_validado, linha_base=base.eventos)
