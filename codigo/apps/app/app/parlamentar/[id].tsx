@@ -13,8 +13,8 @@ import {
   AIBanner, FollowButton, BottomNav, Icon, Donut, LineChart, BarChart,
 } from '../../components/base';
 import {
-  indicadoresParlamentar, votacoesParlamentar, presencaMensal, discursosParlamentar,
-  type Indicadores, type ResumoVotacoes, type PresencaMes, type ResumoDiscursos, type Voto,
+  indicadoresParlamentar, votacoesParlamentar, presencaMensal, discursosParlamentar, proposicoesParlamentar,
+  type Indicadores, type ResumoVotacoes, type PresencaMes, type ResumoDiscursos, type Voto, type ResumoProposicoes,
 } from '../../lib/atividade';
 
 const TABS = [
@@ -154,7 +154,7 @@ export default function PerfilParlamentar() {
 
         {/* ── Conteúdo ── */}
         {tab === 'feed' && <TabFeed nome={p.nome} />}
-        {tab === 'proposicoes' && <TabProposicoes />}
+        {tab === 'proposicoes' && <TabProposicoes id={p.id} />}
         {tab === 'votacoes' && <TabVotacoes id={p.id} partido={p.partido_sigla_atual} ind={ind} />}
         {tab === 'presenca' && <TabPresenca id={p.id} ind={ind} />}
         {tab === 'despesas' && <TabDespesas desp={desp} />}
@@ -225,10 +225,63 @@ function TabFeed({ nome }: { nome: string }) {
   );
 }
 
-/* ── PROPOSIÇÕES ── */
-function TabProposicoes() {
-  return <NaoColetado titulo="Autoria de proposições em coleta"
-    texto="As proposições da Câmara e do Senado já estão na base, mas a autoria (quem apresentou cada uma) ainda está sendo carregada dos arquivos oficiais. Assim que terminar, a lista deste parlamentar aparece aqui." />;
+/* ── PROPOSIÇÕES (REAL) ── */
+function tomSituacao(sit: string | null): 'pos' | 'neg' | 'warn' | 'muted' {
+  const t = (sit ?? '').toLowerCase();
+  if (t.includes('transformad') || t.includes('aprovad') || t.includes('norma jur')) return 'pos';
+  if (t.includes('arquivad') || t.includes('rejeitad') || t.includes('prejudicad') || t.includes('retirad')) return 'neg';
+  if (t.includes('aguardando')) return 'warn';
+  return 'muted';
+}
+
+function TabProposicoes({ id }: { id: string }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  const { dado: d, erro } = useCarga<ResumoProposicoes>(() => proposicoesParlamentar(id), [id]);
+  const [filtro, setFiltro] = useState<string | null>(null);
+  if (!d) return <Carregando erro={erro} />;
+  if (d.total === 0) return <NaoColetado titulo="Nenhuma proposição de autoria" texto="Não há PL, PLP, PEC, PDL ou MP de autoria ou coautoria deste parlamentar na base (2018–2026)." />;
+  const tipos = [...new Set(d.linhas.map((l) => l.tipo).filter(Boolean))] as string[];
+  const lista = filtro ? d.linhas.filter((l) => l.tipo === filtro) : d.linhas;
+  return (
+    <View style={{ padding: 14 }}>
+      <Text style={st.secHeadTitle}>{d.total} proposições · {d.comoProponente} como autor principal</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
+        {[null, ...tipos].map((t) => {
+          const sel = t === filtro;
+          return (
+            <Pressable key={t ?? 'todos'} onPress={() => setFiltro(t)}
+              style={[st.filtro, { backgroundColor: sel ? cor.navy : cor.cartao, borderColor: sel ? cor.navy : cor.border }]}>
+              <Text style={{ color: sel ? cor.white : cor.texto, fontFamily: fonte.sb, fontSize: 11.5 }}>{t ?? 'Todos'}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Card padding={0}>
+        {lista.map((pl, i) => (
+          <View key={pl.proposicaoId}>
+            <Pressable disabled={!pl.inteiroTeorUrl} onPress={() => pl.inteiroTeorUrl && Linking.openURL(pl.inteiroTeorUrl)}
+              style={{ flexDirection: 'row', gap: 12, padding: 14 }}>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                  <Text style={st.plNum}>{pl.identificador ?? pl.tipo}</Text>
+                  <Tag tone={pl.proponente ? 'navy' : 'muted'}>{pl.proponente ? 'autor' : 'coautor'}</Tag>
+                </View>
+                <Text style={st.plEmenta} numberOfLines={3}>{pl.ementa ?? 'Ementa não publicada pela fonte.'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                  <Text style={st.plMeta}>{dataBR(pl.dataApresentacao)}</Text>
+                  {pl.inteiroTeorUrl ? (<><View style={st.dot} /><Text style={st.link}>inteiro teor ↗</Text></>) : null}
+                </View>
+              </View>
+              {pl.situacao ? <Tag tone={tomSituacao(pl.situacao)}>{pl.situacao.length > 22 ? pl.situacao.slice(0, 21) + '…' : pl.situacao}</Tag> : null}
+            </Pressable>
+            {i < lista.length - 1 ? <Divider inset={14} /> : null}
+          </View>
+        ))}
+      </Card>
+      {d.total > d.linhas.length ? <Text style={st.maisItens}>Mostrando as {d.linhas.length} mais recentes de {d.total}.</Text> : null}
+      <Fonte texto={`Câmara: proposicoesAutores (arquivo oficial) · Senado: autoria do processo · ${frescor(d.frescor)}`} />
+    </View>
+  );
 }
 
 /* ── VOTAÇÕES (REAL) ── */

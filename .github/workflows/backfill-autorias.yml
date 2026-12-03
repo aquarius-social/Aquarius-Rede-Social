@@ -1,0 +1,56 @@
+name: Backfill de autoria de proposições
+
+# Autoria (quem apresentou cada proposição) — tabela proposicao_autoria (0041).
+# Câmara: arquivo oficial proposicoesAutores-{ano}.csv (1 download por ano).
+# Senado: /processo/{id} de cada matéria (resumível: pula quem já tem autoria).
+# Idempotente (upsert por proposicao_id+ordem).
+on:
+  workflow_dispatch:
+    inputs:
+      casa:
+        description: 'Casa'
+        type: choice
+        options: ['camara', 'senado']
+        default: 'camara'
+      anos:
+        description: 'Anos (array JSON).'
+        type: string
+        default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+
+concurrency:
+  group: backfill-autorias-${{ github.event.inputs.casa }}
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Autoria ${{ github.event.inputs.casa }} ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos) }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+      - name: Autoria ${{ github.event.inputs.casa }} ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_AUTORIA_CASA: ${{ github.event.inputs.casa }}
+          AQUARIUS_AUTORIA_ANO: ${{ matrix.ano }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."; exit 1
+          fi
+          python run_autorias.py | tee saida.log
+          if grep -q "ERRO no ano" saida.log; then exit 1; fi
+          if ! grep -q "    OK " saida.log; then echo "::error::Nenhum ano concluído"; exit 1; fi

@@ -103,6 +103,18 @@ jobs:
             AQUARIUS_PRESENCA_ANO=$A python run_presenca_senado.py
           done
 
+      # Autoria das proposições do ano corrente (0041): Câmara = 1 arquivo;
+      # Senado = só matérias novas (resumível).
+      - name: Autoria de proposições (ano corrente)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          ANO=$(date -u +%Y)
+          AQUARIUS_AUTORIA_CASA=camara AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
+          AQUARIUS_AUTORIA_CASA=senado AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
+
       # Indicadores derivados (migration 0037): alinhamento/coesão são uma view
       # MATERIALIZADA sobre os votos nominais — recalcula depois de cada ingestão.
       - name: Recalcular indicadores (alinhamento e coesão)
