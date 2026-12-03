@@ -1,7 +1,7 @@
 'use client';
 import { useAdmTheme } from '../../lib/theme';
 import { STORIES_KPIS, STORIES_PRODUCAO, STORIES_PUBLICADAS } from '../../lib/demo';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, SemFonte } from '../../components/ui';
 import { KpiCard, Button } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 
@@ -10,7 +10,7 @@ export default function Stories() {
   const acc = [theme.warn, theme.sky, theme.accent, theme.pos];
 
   return (
-    <>
+    <SemFonte titulo={'Stories da IA'} motivo={'As stories são geradas pelo Prometeus e as aberturas/conclusão viriam do analytics de produto. Nenhum dos dois existe ainda.'} depende={['Prometeus publicado', 'tabela de stories', 'analytics de produto']}>
       <PageHeader
         title="Stories da IA"
         subtitle="Resumos diários do Prometeus · publicados no topo do feed, expiram em 24h"
@@ -89,6 +89,6 @@ export default function Stories() {
           </div>
         ))}
       </Card>
-    </>
+    </SemFonte>
   );
 }

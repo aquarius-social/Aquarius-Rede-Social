@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, SemFonte } from '../../components/ui';
 import { KpiCard, Button } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 import { POSTS } from '../../lib/demo/feed';
@@ -15,7 +15,7 @@ export default function FeedPosts() {
   const atual = POSTS.find((p) => p.id === sel) ?? POSTS[0];
 
   return (
-    <>
+    <SemFonte titulo={'Feed & Posts'} motivo={'Os posts do feed são gerados pelo Prometeus a partir dos atos oficiais. O serviço ainda não foi publicado e não existe tabela de posts no banco — por isso não há fila nem números.'} depende={['Prometeus publicado', 'tabela de posts']}>
       <PageHeader
         title="Feed & Posts"
         subtitle="Motor editorial · cada ato oficial vira um post em 3ª pessoa, revisado antes de publicar"
@@ -126,6 +126,6 @@ export default function FeedPosts() {
           </div>
         </Card>
       </div>
-    </>
+    </SemFonte>
   );
 }

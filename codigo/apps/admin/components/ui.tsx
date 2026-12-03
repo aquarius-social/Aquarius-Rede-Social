@@ -1,5 +1,6 @@
 'use client';
 import type { CSSProperties, ReactNode } from 'react';
+import { useState } from 'react';
 import { useAdmTheme } from '../lib/theme';
 
 export function Card({ children, padding = 16, style }: { children: ReactNode; padding?: number; style?: CSSProperties }) {
@@ -63,4 +64,41 @@ export function Badge({ tone = 'muted', children }: { tone?: 'muted' | 'pos' | '
   } as const;
   const [bg, fg] = map[tone];
   return <span style={{ padding: '2px 9px', borderRadius: 9999, background: bg, color: fg, fontSize: 10.5, fontWeight: 700, letterSpacing: '0.02em' }}>{children}</span>;
+}
+
+/**
+ * Tela cuja FONTE de dados ainda não existe (posts, stories, denúncias, analytics,
+ * telemetria do Prometeus, DaaS, audit_log). Mostra isso em vez de números
+ * inventados; o layout do protótipo fica acessível só como referência explícita.
+ */
+export function SemFonte({ titulo, motivo, depende, children }: { titulo: string; motivo: string; depende: string[]; children: ReactNode }) {
+  const { theme } = useAdmTheme();
+  const [ver, setVer] = useState(false);
+  const aviso = (
+    <Card>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+        <div style={{ width: 40, height: 40, borderRadius: 10, background: theme.hover, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 18, color: theme.fgMuted }}>∅</div>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: theme.fg }}>Sem dado real para esta tela ainda</div>
+          <div style={{ marginTop: 4, fontSize: 12.5, color: theme.fgMuted, lineHeight: 1.55 }}>{motivo}</div>
+          <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {depende.map((d) => <Badge key={d} tone="muted">{d}</Badge>)}
+          </div>
+          <button onClick={() => setVer((v) => !v)} style={{ marginTop: 12, padding: '7px 12px', borderRadius: 8, border: `1px solid ${theme.borderStrong}`, background: 'transparent', color: theme.fg, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}>
+            {ver ? 'Ocultar layout de referência' : 'Ver layout de referência (números de amostra)'}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+  if (!ver) return (<><PageHeader title={titulo} subtitle="Nenhum número desta tela é medido hoje" />{aviso}</>);
+  return (
+    <>
+      {aviso}
+      <div style={{ marginTop: 14, padding: '8px 12px', borderRadius: 8, background: theme.warnSoft, color: theme.warn, fontSize: 11.5, fontWeight: 700, letterSpacing: '0.04em' }}>
+        LAYOUT DE REFERÊNCIA DO PROTÓTIPO — TODOS OS NÚMEROS ABAIXO SÃO AMOSTRA, NÃO DADO
+      </div>
+      <div style={{ marginTop: 14, opacity: 0.6 }}>{children}</div>
+    </>
+  );
 }

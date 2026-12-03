@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, SemFonte } from '../../components/ui';
 import { KpiCard, Donut, Button } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 import { DENUNCIAS, MOTIVOS, ACAO, Motivo, Sev } from '../../lib/demo/moderacao';
@@ -17,7 +17,7 @@ export default function Moderacao() {
   const donutCores = [theme.sky, theme.warn, theme.neg, theme.skySoft];
 
   return (
-    <>
+    <SemFonte titulo={'Moderação'} motivo={'Não há comentários nem denúncias: a camada social (comentar, denunciar) ainda não foi construída no app. Fila vazia por definição.'} depende={['comentários no app', 'tabela de denúncias']}>
       <PageHeader
         title="Moderação"
         subtitle="Fila de denúncias de comentários e posts · triagem automática pela IA, decisão final humana"
@@ -120,6 +120,6 @@ export default function Moderacao() {
           </Card>
         </div>
       </div>
-    </>
+    </SemFonte>
   );
 }

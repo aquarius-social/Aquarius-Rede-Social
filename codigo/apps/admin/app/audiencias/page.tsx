@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
 import { AUDIENCIAS_KPIS, AUDIENCIAS_BARRAS, AUDIENCIAS_PRONTAS } from '../../lib/demo';
-import { Card, PageHeader, SectionLabel, Badge } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, SemFonte } from '../../components/ui';
 import { KpiCard, Button } from '../../components/charts';
 import { Icon, type IconName } from '../../components/Icon';
 
@@ -21,7 +21,7 @@ export default function Audiencias() {
   const maxEng = Math.max(...AUDIENCIAS_BARRAS.map((b) => b.engajado));
 
   return (
-    <>
+    <SemFonte titulo={'Audiências (DaaS)'} motivo={'DaaS só agrega, com k-anonimato e consentimento — vendável na casa de centenas de milhares de usuários consentidos (PLANO.md, parte 4). Hoje a base tem poucas contas (ver Usuários).'} depende={['base consentida em escala', 'perfil opcional', 'k-anonimato']}>
       <PageHeader
         title="Audiências & DaaS"
         subtitle="Quem engaja com o quê — por região, idade, sexo, renda e mais. Agregado, anônimo e pronto para exportar."
@@ -125,7 +125,7 @@ export default function Audiencias() {
           ))}
         </div>
       </Card>
-    </>
+    </SemFonte>
   );
 }
 

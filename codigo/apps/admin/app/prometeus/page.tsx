@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
 import { PROMETEUS_KPIS, PROMETEUS_CUSTO, PROMETEUS_LATENCIA, PROMETEUS_DISTRIBUICAO } from '../../lib/demo';
-import { Card, PageHeader, SectionLabel, Badge, Selo } from '../../components/ui';
+import { Card, PageHeader, SectionLabel, Badge, Selo, SemFonte } from '../../components/ui';
 import { KpiCard, AreaChart, Button } from '../../components/charts';
 import { Icon, type IconName } from '../../components/Icon';
 
@@ -24,7 +24,7 @@ export default function Prometeus() {
   const latCor = { pos: theme.pos, warn: theme.warn, neg: theme.neg };
 
   return (
-    <>
+    <SemFonte titulo={'Prometeus IA'} motivo={'O serviço do Prometeus está pronto mas não publicado (deploy pelo Cloud Shell pendente). Sem ele não há perguntas, custo, tokens nem latência para medir.'} depende={['deploy do Prometeus', 'telemetria por pergunta']}>
       <PageHeader
         title="Prometeus IA"
         subtitle="Telemetria do Oráculo · custo · auditoria humana das saídas"
@@ -158,6 +158,6 @@ export default function Prometeus() {
           </div>
         </>
       )}
-    </>
+    </SemFonte>
   );
 }

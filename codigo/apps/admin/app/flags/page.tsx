@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader, Badge } from '../../components/ui';
+import { Card, PageHeader, Badge, SemFonte } from '../../components/ui';
 import { Button } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 
@@ -20,7 +20,7 @@ export default function Flags() {
   const [estado, setEstado] = useState<Record<string, boolean>>(() => Object.fromEntries(FLAGS.map((f) => [f.chave, f.on])));
 
   return (
-    <>
+    <SemFonte titulo={'Feature flags'} motivo={'Não existe sistema de feature flags: o app não lê flags de lugar nenhum. As chaves listadas no protótipo são exemplos.'} depende={['tabela de flags', 'leitura de flags no app']}>
       <PageHeader
         title="Feature flags"
         subtitle="Controle de rollout e experimentos A/B"
@@ -51,6 +51,6 @@ export default function Flags() {
           );
         })}
       </Card>
-    </>
+    </SemFonte>
   );
 }

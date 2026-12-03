@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useAdmTheme } from '../../lib/theme';
-import { Card, PageHeader } from '../../components/ui';
+import { Card, PageHeader, SemFonte } from '../../components/ui';
 import { Button } from '../../components/charts';
 import { Icon } from '../../components/Icon';
 import { EVENTOS } from '../../lib/demo/auditoria';
@@ -20,7 +20,7 @@ export default function Auditoria() {
   });
 
   return (
-    <>
+    <SemFonte titulo={'Auditoria LGPD'} motivo={'Ainda não existe a tabela audit_log imutável — ações de admin não são registradas. As alterações de dados ficam só no histórico de migrations e no Git.'} depende={['tabela audit_log', 'registro em cada ação de admin']}>
       <PageHeader
         title="Auditoria LGPD"
         subtitle="Trilha imutável de eventos do sistema · retenção: 5 anos"
@@ -67,6 +67,6 @@ export default function Auditoria() {
           </div>
         ))}
       </Card>
-    </>
+    </SemFonte>
   );
 }
