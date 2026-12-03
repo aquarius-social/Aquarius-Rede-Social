@@ -39,11 +39,19 @@ export default function Login() {
   const onDigit = (i: number, v: string) => {
     const d = v.replace(/\D/g, '');
     const next = [...codigo];
-    if (d.length > 1) {
-      // colou o código inteiro
+    if (d.length >= 4) {
+      // colou o código inteiro (em qualquer caixa): distribui a partir da 1ª
       for (let k = 0; k < 6; k++) next[k] = d[k] ?? '';
       setCodigo(next);
       refs.current[Math.min(d.length, 5)]?.focus();
+      return;
+    }
+    if (d.length > 1) {
+      // digitou numa caixa que JÁ tinha dígito: fica o novo (antes isso era
+      // tratado como "colar" e embaralhava o código → "Código inválido").
+      next[i] = d[d.length - 1];
+      setCodigo(next);
+      if (i < 5) refs.current[i + 1]?.focus();
       return;
     }
     next[i] = d;
@@ -184,8 +192,11 @@ const criarSt = (cor: Tema) => StyleSheet.create({
   link: { color: cor.sky, fontFamily: fonte.sb },
   erro: { marginTop: 10, fontSize: 12.5, color: cor.neg, fontFamily: fonte.m },
   otpRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  // `minWidth: 0` + `flexBasis: 0`: na web cada TextInput vira um <input> com
+  // largura intrínseca (~300px) que o `flex: 1` não encolhe — as 6 caixas
+  // estouravam a tela e só a 1ª aparecia (relato 2026-12-03).
   otpBox: {
-    flex: 1, height: 54, borderRadius: raio.input, textAlign: 'center', borderWidth: 1.5, borderColor: cor.border,
+    flex: 1, flexBasis: 0, minWidth: 0, height: 54, borderRadius: raio.input, textAlign: 'center', borderWidth: 1.5, borderColor: cor.border,
     backgroundColor: cor.cartao, fontFamily: fonte.xb, fontSize: 22, color: cor.texto,
   },
   linkBtn: { marginTop: 14, paddingVertical: 4, alignItems: 'center' },
