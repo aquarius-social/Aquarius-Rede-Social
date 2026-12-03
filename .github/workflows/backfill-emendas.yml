@@ -8,6 +8,11 @@ name: Backfill de emendas (download em massa, sem chave)
 # mandava emendas reais à quarentena — retirada em transparencia/emendas.py.
 # Liga só emendas (+ perfis para a autoria). Idempotente (upsert por código).
 on:
+  # SEMANAL: o Portal republica o arquivo às terças à noite (visto: 2026-12-02
+  # 23:43) e os valores andam (restos a pagar, emendas novas do ano). Quarta de
+  # manhã recarrega TODOS os anos — o banco fica igual à versão vigente da fonte.
+  schedule:
+    - cron: '17 9 * * 3'
   workflow_dispatch:
     inputs:
       anos:
@@ -23,12 +28,16 @@ jobs:
   backfill:
     name: Emendas ${{ matrix.ano }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write   # keepalive do agendamento (ver último passo)
     timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        ano: ${{ fromJSON(github.event.inputs.anos) }}
+        # No agendamento não há input: usa a lista completa.
+        ano: ${{ fromJSON(github.event.inputs.anos || '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]') }}
     defaults:
       run:
         working-directory: codigo/services/ingestao
@@ -67,3 +76,10 @@ jobs:
           if grep -q " emendas=0 " saida.log; then
             echo "::error::Nenhuma emenda gravada em ${{ matrix.ano }}"; exit 1
           fi
+
+      # KEEPALIVE: o GitHub desativa workflow agendado após 60 dias sem commit.
+      - name: Manter o agendamento ativo
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/backfill-emendas.yml/enable"
