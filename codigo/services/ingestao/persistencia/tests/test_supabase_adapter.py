@@ -191,6 +191,17 @@ class TestRetryGatewayTransitorio(unittest.TestCase):
         self.assertFalse(_e_gateway_transitorio(
             _FakeAPIError("duplicate key value violates unique constraint")))
 
+    def test_reconhece_520_do_cloudflare_com_codigo_string(self):
+        # Formato real (recarga de emendas 2026-12-02): código como STRING.
+        e = _FakeAPIError("{'message': 'Request failed with status 520', "
+                          "'code': '520', 'hint': None, 'details': '<!DOCTYPE html>'}")
+        self.assertTrue(_e_gateway_transitorio(e))
+
+    def test_codigo_4xx_string_nao_e_transitorio(self):
+        # Recusa: erro de dado com código string continua subindo direto.
+        e = _FakeAPIError("{'message': 'duplicate key', 'code': '23505'}")
+        self.assertFalse(_e_gateway_transitorio(e))
+
     def test_com_retry_repete_no_502_e_depois_conclui(self):
         estado = {"n": 0}
         def fn():
