@@ -5,7 +5,54 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-11-30.
+Atualização: 2026-12-03.
+
+## 🟢 Atualização 2026-12-03 — prevalece sobre tudo abaixo
+
+### Onde estamos
+- **App e admin no ar** (Vercel, vínculo Git refeito para `aquarius-social`; deploy automático a
+  cada push no `main`). O app em produção já tem o chat do Prometeus (mostra aviso até o serviço subir).
+- **Prometeus pronto para deploy, NÃO publicado.** `codigo/services/prometeus/deploy.sh` roda no
+  **Cloud Shell** (2 comandos; pede a chave da Anthropic com `read -s` → Secret Manager). Fall-back
+  degrada em vez de derrubar o chat se a API recusar o par Sonnet 5 → Opus 4.8. Testes: 37 OK.
+- **Base 2018–2026 reconciliada com as fontes oficiais** (detalhe abaixo). Ingestão: **379** testes OK.
+
+### Feito em 2026-12-02/03
+- **Matérias do Senado 2018: 21 → 891.** Antes de 2019 o Senado usava PLS/PLC/PDS (mapeadas a PL/PL/PDL;
+  o identificador preserva a sigla oficial). Limitação: a fonte não marca PLS complementar. Tramitações
+  das 891 também carregadas.
+- **Votações da Câmara → MPs** (migration `0033`): o id da votação é `{id do objeto}-{seq}`; quando o
+  prefixo é proposição existente no banco, concordou com a ligação oficial em 20.807/20.807. **5.800
+  votações ligadas (1.985 a MPs).** Tramitações das **545 MPs** completas (17.179 registros).
+- **Emendas — o maior buraco da auditoria (~R$ 90 bi faltando):**
+  - Causa: a regra de portão "restos pago+cancelado ≤ inscrito" é falsa nesta fonte (inscrição e
+    pagamento em exercícios distintos) e mandava emendas reais à quarentena. **Retirada.**
+  - Nenhum workflow tinha a chave da API da Transparência — emendas só vinham do PC do dev. Agora entram
+    pelo **download em massa oficial, sem chave** (`transparencia/emendas_csv.py`; validado contra a API
+    em 2021: 100% iguais).
+  - **`0034`**: chave única `(codigo_emenda, chave_fonte)` → as **640 linhas "Sem informação"**
+    (2018–2020, ~R$ 4 bi) entram uma a uma; `inconsistencia_fonte` → incoerência de estágio publicada
+    pela fonte entra **marcada** (8 emendas), não some.
+  - **`0035`**: remove os 2 agregados antigos (evita contagem dupla) + autoria do Relator-Geral (regra
+    0027/0030). Emendas de **bancada "Sem informação" ficam sem dono** (a fonte não diz qual) — no resíduo.
+  - **`0036`**: 14 emendas de 2026 que **saíram da fonte** (R$ 8,04 mi; empenho provavelmente anulado) →
+    preservadas na `quarentena`, fora do total. Fonte cadastrada em `registro_fonte` (estava vazio).
+  - **Conciliação**: todos os anos bateram **R$ 0,00 nos 6 estágios** contra o arquivo vigente. O Portal
+    republicou em 02/12 23:43; 2021/2024 já na versão nova, os outros 7 anos em recarga (run
+    47131286223) — conferir.
+  - **Recarga semanal automática** das emendas (qua 09:17 UTC, os 9 anos).
+- **Ingestão diária leve de verdade**: janela de 7 dias (era 30; votações da Câmara caem de ~36 para
+  ~5 min) e sem regravar o CEAPS anual; a semanal completa segue com 30 dias. **Keepalive** nos workflows
+  agendados (o GitHub os desativa após 60 dias sem commit — foi o que parou a ingestão em 25/nov).
+- **Retry de HTTP 520–524** do Cloudflare (derrubava anos inteiros de backfill sem re-tentativa).
+
+### Ainda aberto (dados)
+- Emendas de bancada "Sem informação" 2018–2020 sem autor (honesto; não há sinal na fonte).
+- PLS complementar pré-2019 entra como PL (a fonte não distingue).
+- 43.189 votações da Câmara sem proposição — apontam para objetos fora do escopo (REQ etc.).
+- Top-up conhecido: votações da Câmara 2020 (1.470).
+- Emendas anteriores a 2018 não carregadas (escopo 2018–2026).
+- A recarga semanal não REMOVE emendas que saem da fonte (como as 14 de 2026) — hoje é conferência manual.
 
 ## ⚠️ Correções de 2026-11-30 (auditoria de acessos — prevalecem sobre o texto abaixo)
 

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdmTheme } from '../lib/theme';
 import { useAuth } from '../lib/auth';
 import { Shell } from './Shell';
@@ -60,47 +60,99 @@ function Casca({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Código do e-mail: 6 a 8 dígitos (o tamanho é configuração do Supabase).
+const CODIGO_RE = /^\d{6,8}$/;
+const ESPERA_REENVIO_S = 60; // limite do Supabase entre envios para o mesmo e-mail
+
+function traduzErro(msg?: string): string {
+  const m = (msg ?? '').toLowerCase();
+  if (m.includes('expired')) return 'Código expirado. Peça um novo abaixo.';
+  if (m.includes('token') || m.includes('invalid') || m.includes('otp')) return 'Código incorreto. Confira o e-mail e tente de novo.';
+  if (m.includes('rate') || m.includes('limit') || m.includes('seconds')) return 'Muitas tentativas. Aguarde um minuto e tente de novo.';
+  return 'Não deu para completar agora. Tente novamente.';
+}
+
 function Login() {
   const { theme } = useAdmTheme();
-  const { enviarLink } = useAuth();
+  const { enviarLink, verificarCodigo } = useAuth();
   const [email, setEmail] = useState('');
+  const [codigo, setCodigo] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [verificando, setVerificando] = useState(false);
   const [enviado, setEnviado] = useState(false);
+  const [espera, setEspera] = useState(0);
   const [erro, setErro] = useState<string | null>(null);
   const ok = EMAIL_RE.test(email.trim());
+  const codigoOk = CODIGO_RE.test(codigo);
+
+  useEffect(() => {
+    if (espera <= 0) return;
+    const t = setTimeout(() => setEspera((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [espera]);
 
   const enviar = async () => {
-    if (!ok || enviando) return;
+    if (!ok || enviando || espera > 0) return;
     setErro(null); setEnviando(true);
-    try { await enviarLink(email); setEnviado(true); }
-    catch { setErro('Não deu para enviar agora. Tente novamente.'); }
+    try { await enviarLink(email); setEnviado(true); setCodigo(''); setEspera(ESPERA_REENVIO_S); }
+    catch (e: any) { setErro(traduzErro(e?.message)); }
     finally { setEnviando(false); }
   };
+
+  const verificar = async (valor = codigo) => {
+    if (!CODIGO_RE.test(valor) || verificando) return;
+    setErro(null); setVerificando(true);
+    // Sucesso: onAuthStateChange no AuthProvider troca a tela sozinho.
+    try { await verificarCodigo(email, valor); }
+    catch (e: any) { setErro(traduzErro(e?.message)); }
+    finally { setVerificando(false); }
+  };
+
+  const inputStyle = { width: '100%', marginTop: 6, padding: '11px 12px', borderRadius: 9, border: `1.5px solid ${theme.border}`, background: theme.bg, color: theme.fg, fontSize: 14, outline: 'none' } as const;
+  const botao = (ativo: boolean) => ({ width: '100%', marginTop: 14, padding: '12px', borderRadius: 9, border: 'none', cursor: ativo ? 'pointer' : 'default', background: theme.sky, color: '#fff', fontSize: 14, fontWeight: 700, opacity: ativo ? 1 : 0.5 }) as const;
+  const linkBtn = { background: 'none', border: 'none', padding: 0, color: theme.sky, cursor: 'pointer', fontSize: 12.5, fontWeight: 600 } as const;
 
   return (
     <Casca>
       {enviado ? (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <Icon name="check" size={18} color={theme.pos} />
-            <span style={{ fontSize: 15, fontWeight: 700, color: theme.fg }}>Link enviado</span>
-          </div>
-          <p style={{ margin: 0, fontSize: 13, color: theme.fgMuted, lineHeight: 1.5 }}>
-            Enviamos um link de acesso para <b style={{ color: theme.fg }}>{email}</b>. Abra o e-mail e clique para entrar no console.
+          <h1 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800, color: theme.fg }}>Digite o código</h1>
+          <p style={{ margin: '0 0 16px', fontSize: 12.5, color: theme.fgMuted, lineHeight: 1.5 }}>
+            Enviamos um código de acesso para <b style={{ color: theme.fg }}>{email.trim()}</b>. Se o e-mail trouxer um link, clicar nele também funciona.
           </p>
+          <label style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: theme.fgMuted }}>Código</label>
+          <input
+            value={codigo}
+            onChange={(e) => {
+              const d = e.target.value.replace(/\D/g, '').slice(0, 8);
+              setCodigo(d); setErro(null);
+              // Colou o código inteiro (6 dígitos é o padrão do app): entra direto.
+              if (d.length === 6 && e.target.value.replace(/\D/g, '').length === 6 && (e.nativeEvent as InputEvent)?.inputType === 'insertFromPaste') void verificar(d);
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && verificar()}
+            inputMode="numeric" autoComplete="one-time-code" placeholder="000000" autoFocus
+            style={{ ...inputStyle, fontSize: 22, letterSpacing: '0.3em', textAlign: 'center' }} />
+          {erro ? <div style={{ marginTop: 8, fontSize: 12.5, color: theme.neg }}>{erro}</div> : null}
+          <button onClick={() => verificar()} disabled={!codigoOk || verificando} style={botao(codigoOk && !verificando)}>
+            {verificando ? 'Verificando…' : 'Entrar'}
+          </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}>
+            <button onClick={enviar} disabled={espera > 0 || enviando} style={{ ...linkBtn, opacity: espera > 0 ? 0.5 : 1, cursor: espera > 0 ? 'default' : 'pointer' }}>
+              {espera > 0 ? `Reenviar em ${espera}s` : enviando ? 'Enviando…' : 'Reenviar código'}
+            </button>
+            <button onClick={() => { setEnviado(false); setCodigo(''); setErro(null); }} style={linkBtn}>Usar outro e-mail</button>
+          </div>
         </div>
       ) : (
         <div>
           <h1 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800, color: theme.fg }}>Entrar no console</h1>
-          <p style={{ margin: '0 0 16px', fontSize: 12.5, color: theme.fgMuted, lineHeight: 1.5 }}>Acesso restrito à equipe. Enviamos um link mágico para o seu e-mail.</p>
+          <p style={{ margin: '0 0 16px', fontSize: 12.5, color: theme.fgMuted, lineHeight: 1.5 }}>Acesso restrito à equipe. Enviamos um código de acesso para o seu e-mail.</p>
           <label style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: theme.fgMuted }}>E-mail</label>
           <input value={email} onChange={(e) => { setEmail(e.target.value); setErro(null); }} onKeyDown={(e) => e.key === 'Enter' && enviar()}
-            placeholder="voce@base.aq" autoFocus
-            style={{ width: '100%', marginTop: 6, padding: '11px 12px', borderRadius: 9, border: `1.5px solid ${theme.border}`, background: theme.bg, color: theme.fg, fontSize: 14, outline: 'none' }} />
+            placeholder="voce@base.aq" autoFocus type="email" autoComplete="email" style={inputStyle} />
           {erro ? <div style={{ marginTop: 8, fontSize: 12.5, color: theme.neg }}>{erro}</div> : null}
-          <button onClick={enviar} disabled={!ok || enviando}
-            style={{ width: '100%', marginTop: 14, padding: '12px', borderRadius: 9, border: 'none', cursor: ok ? 'pointer' : 'default', background: theme.sky, color: '#fff', fontSize: 14, fontWeight: 700, opacity: !ok || enviando ? 0.5 : 1 }}>
-            {enviando ? 'Enviando…' : 'Enviar link de acesso'}
+          <button onClick={enviar} disabled={!ok || enviando || espera > 0} style={botao(ok && !enviando && espera === 0)}>
+            {enviando ? 'Enviando…' : espera > 0 ? `Aguarde ${espera}s` : 'Enviar código de acesso'}
           </button>
         </div>
       )}
