@@ -14,6 +14,7 @@ import {
 } from '../../components/base';
 import {
   indicadoresParlamentar, votacoesParlamentar, presencaMensal, discursosParlamentar, proposicoesParlamentar,
+  orgaosParlamentar, agendaParlamentar, type OrgaoMembro, type EventoAgenda,
   type Indicadores, type ResumoVotacoes, type PresencaMes, type ResumoDiscursos, type Voto, type ResumoProposicoes,
 } from '../../lib/atividade';
 
@@ -160,8 +161,8 @@ export default function PerfilParlamentar() {
         {tab === 'despesas' && <TabDespesas desp={desp} />}
         {tab === 'emendas' && <TabEmendas emd={emd} />}
         {tab === 'discursos' && <TabDiscursos id={p.id} />}
-        {tab === 'agenda' && <TabAgenda />}
-        {tab === 'orgaos' && <TabOrgaos />}
+        {tab === 'agenda' && <TabAgenda id={p.id} />}
+        {tab === 'orgaos' && <TabOrgaos id={p.id} />}
       </ScrollView>
       <BottomNav active="explorar" />
     </View>
@@ -623,16 +624,94 @@ function TabDiscursos({ id }: { id: string }) {
   );
 }
 
-/* ── AGENDA ── */
-function TabAgenda() {
-  return <NaoColetado titulo="Agenda pessoal em coleta"
-    texto="A agenda da Câmara e do Senado (reuniões e sessões) já está na base, mas a ligação de cada evento a este parlamentar depende das comissões de que ele participa — em coleta. Enquanto isso, a agenda geral está na aba Calendário." />;
+/* ── AGENDA (REAL: eventos dos órgãos de que é membro na data) ── */
+function horaBR(iso: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 }
 
-/* ── ÓRGÃOS ── */
-function TabOrgaos() {
-  return <NaoColetado titulo="Comissões e frentes em coleta"
-    texto="A lista de comissões de que este parlamentar é membro (titular, suplente, presidente…) está sendo carregada dos arquivos oficiais de órgãos da Câmara e do Senado." />;
+function ListaEventos({ eventos }: { eventos: EventoAgenda[] }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  return (
+    <Card padding={0}>
+      {eventos.map((e, i) => (
+        <View key={e.id}>
+          <Pressable disabled={!e.url} onPress={() => e.url && Linking.openURL(e.url)} style={{ padding: 13, gap: 5 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {e.orgao ? <Tag tone="sky">{e.orgao}</Tag> : null}
+              {e.situacao ? <Tag tone="muted">{e.situacao}</Tag> : null}
+              <Text style={{ marginLeft: 'auto', fontSize: 10.5, color: cor.muted, fontFamily: fonte.sb }}>{dataBR(e.inicio)} {horaBR(e.inicio)}</Text>
+            </View>
+            <Text style={st.votoTitulo} numberOfLines={3}>{e.titulo ?? e.tipo ?? 'Evento'}</Text>
+            <Text style={st.plMeta}>{[e.tipo, e.local, e.cargo ? `como ${e.cargo.toLowerCase()}` : null].filter(Boolean).join(' · ')}</Text>
+          </Pressable>
+          {i < eventos.length - 1 ? <Divider inset={13} /> : null}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function TabAgenda({ id }: { id: string }) {
+  const { st } = useTemaEstilos(criarSt);
+  const { dado: d, erro } = useCarga(() => agendaParlamentar(id), [id]);
+  if (!d) return <Carregando erro={erro} />;
+  if (!d.proximos.length && !d.recentes.length) return <NaoColetado titulo="Sem agenda de comissões"
+    texto="Não há reunião registrada nos órgãos de que este parlamentar é membro. Sessões do Plenário estão na aba Calendário." />;
+  return (
+    <View style={{ padding: 14, gap: 12 }}>
+      <Text style={st.secHeadTitle}>Próximos · {d.proximos.length}</Text>
+      {d.proximos.length ? <ListaEventos eventos={d.proximos} /> : <Text style={st.vazio}>Nenhum evento futuro publicado pela fonte.</Text>}
+      <Text style={st.secHeadTitle}>Recentes</Text>
+      {d.recentes.length ? <ListaEventos eventos={d.recentes} /> : <Text style={st.vazio}>Nenhum evento recente.</Text>}
+      <Fonte texto="Câmara dos Deputados / Senado Federal · eventos das comissões em que era membro na data · dado real" />
+    </View>
+  );
+}
+
+/* ── ÓRGÃOS (REAL) ── */
+function TabOrgaos({ id }: { id: string }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  const { dado: d, erro } = useCarga(() => orgaosParlamentar(id), [id]);
+  const [todos, setTodos] = useState(false);
+  if (!d) return <Carregando erro={erro} />;
+  if (!d.linhas.length) return <NaoColetado titulo="Sem comissões registradas"
+    texto="As fontes oficiais não listam participação deste parlamentar em comissões (2015–2026)." />;
+  const vigentes = d.linhas.filter((o) => o.vigente);
+  const lista: OrgaoMembro[] = todos ? d.linhas : vigentes;
+  return (
+    <View style={{ padding: 14 }}>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        {[{ k: false, t: `Atuais · ${vigentes.length}` }, { k: true, t: `Histórico · ${d.linhas.length}` }].map((b) => (
+          <Pressable key={String(b.k)} onPress={() => setTodos(b.k)}
+            style={[st.filtro, { backgroundColor: todos === b.k ? cor.navy : cor.cartao, borderColor: todos === b.k ? cor.navy : cor.border }]}>
+            <Text style={{ color: todos === b.k ? cor.white : cor.texto, fontFamily: fonte.sb, fontSize: 11.5 }}>{b.t}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <Card padding={0}>
+        {lista.length === 0 ? <Text style={[st.vazio, { padding: 14 }]}>Nenhuma participação vigente — veja o histórico.</Text> : lista.map((o, i) => (
+          <View key={`${o.casa}-${o.orgaoIdFonte}-${o.cargo}-${o.dataInicio}`}>
+            <View style={{ flexDirection: 'row', gap: 12, padding: 13, alignItems: 'center' }}>
+              <View style={[st.orgIcon, { backgroundColor: cor.light }]}>
+                <Text style={{ fontFamily: fonte.xb, fontSize: 9.5, color: cor.navy }} numberOfLines={1}>{(o.sigla ?? '').slice(0, 6)}</Text>
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={st.votoTitulo} numberOfLines={2}>{o.nome}</Text>
+                <Text style={st.plMeta}>
+                  {o.casa === 'senado' ? 'Senado' : 'Câmara'} · {dataBR(o.dataInicio)} – {o.dataFim ? dataBR(o.dataFim) : 'atual'}
+                </Text>
+              </View>
+              <Tag tone={/presidente|relator|l[ií]der/i.test(o.cargo) ? 'sky' : 'muted'}>{o.cargo}</Tag>
+            </View>
+            {i < lista.length - 1 ? <Divider inset={63} /> : null}
+          </View>
+        ))}
+      </Card>
+      <Fonte texto={`Câmara (orgaosDeputados) / Senado (comissões do senador) · ${frescor(d.frescor)}`} />
+    </View>
+  );
 }
 
 const criarSt = (cor: Tema) => StyleSheet.create({
