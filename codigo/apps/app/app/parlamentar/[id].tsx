@@ -10,12 +10,12 @@ import { raio, fonte, type Tema } from '../../lib/tema';
 import { useTemaEstilos } from '../../lib/theme';
 import {
   Avatar, Cover, PartyChip, Tag, SituacaoBadge, Stat, Card, SectionHeader, Divider, AlignmentBar,
-  AIPill, AICard, AIBanner, FollowButton, BottomNav, Icon, Donut, LineChart, BarChart,
+  AIBanner, FollowButton, BottomNav, Icon, Donut, LineChart, BarChart,
 } from '../../components/base';
 import {
-  KPI_PLACEHOLDER, PROPOSICOES, VOTACOES, ALINHAMENTO, PRESENCA, PRESENCA_LABELS,
-  PRESENCA_POR_SESSAO, DISCURSOS, DISCURSO_TEMAS, AGENDA, ORGAOS,
-} from '../../lib/mock';
+  indicadoresParlamentar, votacoesParlamentar, presencaMensal, discursosParlamentar,
+  type Indicadores, type ResumoVotacoes, type PresencaMes, type ResumoDiscursos, type Voto,
+} from '../../lib/atividade';
 
 const TABS = [
   { id: 'feed', label: 'Feed' }, { id: 'proposicoes', label: 'Proposições' },
@@ -41,6 +41,7 @@ export default function PerfilParlamentar() {
   const [p, setP] = useState<Parlamentar | null>(null);
   const [desp, setDesp] = useState<ResumoDespesas | null>(null);
   const [emd, setEmd] = useState<ResumoEmendas | null>(null);
+  const [ind, setInd] = useState<Indicadores | null>(null);
   const [tab, setTab] = useState<TabId>('despesas');
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -53,6 +54,8 @@ export default function PerfilParlamentar() {
         const [pp, dd, ee] = await Promise.all([obterParlamentar(id), resumoDespesas(id), resumoEmendas(id)]);
         if (!vivo) return;
         setP(pp); setDesp(dd); setEmd(ee);
+        // Indicadores não bloqueiam a tela: se falharem, o cabeçalho mostra "—".
+        indicadoresParlamentar(id).then((i) => { if (vivo) setInd(i); }).catch(() => {});
       } catch (e: any) { if (vivo) setErro(e?.message ?? 'Falha ao carregar'); }
       finally { if (vivo) setCarregando(false); }
     })();
@@ -112,13 +115,15 @@ export default function PerfilParlamentar() {
               </Link>
             ) : null}
 
-            {/* Stats — presença/aliado/proposições ainda são placeholder do design */}
+            {/* Stats — calculados do dado oficial (migrations 0037–0039) */}
             <View style={st.stats}>
-              <Stat value={`${KPI_PLACEHOLDER.presenca}%`} label="Presença" tone="pos" sub="acima da média" />
+              <Stat value={ind?.presencaPct != null ? `${pct(ind.presencaPct)}%` : '—'} label="Presença"
+                sub={ind && ind.convocadas > 0 ? `${ind.presencas} de ${ind.convocadas} sessões` : 'sem sessões'} />
               <View style={st.statDiv} />
-              <Stat value={`${KPI_PLACEHOLDER.alinhamentoPart}%`} label={`Aliado ${p.partido_sigla_atual ?? ''}`} />
+              <Stat value={ind?.alinhamentoPct != null ? `${pct(ind.alinhamentoPct)}%` : '—'} label="Com o partido"
+                sub={ind && ind.votacoesAlinhamento > 0 ? `${ind.votacoesAlinhamento} votações` : 'sem votações'} />
               <View style={st.statDiv} />
-              <Stat value={KPI_PLACEHOLDER.proposicoesAuto} label="Proposições" />
+              <Stat value={ind ? String(ind.votacoesAlinhamento) : '—'} label="Votos nominais" sub="2018–2026" />
             </View>
 
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
@@ -150,11 +155,11 @@ export default function PerfilParlamentar() {
         {/* ── Conteúdo ── */}
         {tab === 'feed' && <TabFeed nome={p.nome} />}
         {tab === 'proposicoes' && <TabProposicoes />}
-        {tab === 'votacoes' && <TabVotacoes />}
-        {tab === 'presenca' && <TabPresenca />}
+        {tab === 'votacoes' && <TabVotacoes id={p.id} partido={p.partido_sigla_atual} ind={ind} />}
+        {tab === 'presenca' && <TabPresenca id={p.id} ind={ind} />}
         {tab === 'despesas' && <TabDespesas desp={desp} />}
         {tab === 'emendas' && <TabEmendas emd={emd} />}
-        {tab === 'discursos' && <TabDiscursos />}
+        {tab === 'discursos' && <TabDiscursos id={p.id} />}
         {tab === 'agenda' && <TabAgenda />}
         {tab === 'orgaos' && <TabOrgaos />}
       </ScrollView>
@@ -166,6 +171,44 @@ export default function PerfilParlamentar() {
 function Fonte({ texto }: { texto: string }) {
   const { st } = useTemaEstilos(criarSt);
   return <Text style={st.fonte}>{texto}</Text>;
+}
+
+function pct(v: number) { return v.toFixed(1).replace('.', ','); }
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const ROTULO_VOTO: Record<Voto, string> = { sim: 'SIM', nao: 'NÃO', abstencao: 'ABST', obstrucao: 'OBSTR', ausente: 'AUS' };
+
+function useCarga<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [dado, setDado] = useState<T | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setDado(null); setErro(null);
+    fn().then((d) => { if (vivo) setDado(d); }).catch((e) => { if (vivo) setErro(e?.message ?? 'Falha ao carregar'); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return { dado, erro };
+}
+
+function Carregando({ erro }: { erro: string | null }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  return <View style={{ padding: 14 }}>{erro ? <Text style={st.erro}>{erro}</Text> : <ActivityIndicator color={cor.blue} />}</View>;
+}
+
+/** Aba cujo dado ainda não foi coletado: diz isso, em vez de mostrar exemplo. */
+function NaoColetado({ titulo, texto }: { titulo: string; texto: string }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  return (
+    <View style={{ padding: 14 }}>
+      <Card padding={16}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <Icon name="info" size={15} color={cor.muted} />
+          <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto }}>{titulo}</Text>
+        </View>
+        <Text style={st.vazio}>{texto}</Text>
+      </Card>
+    </View>
+  );
 }
 
 /* ── FEED ── */
@@ -182,132 +225,124 @@ function TabFeed({ nome }: { nome: string }) {
   );
 }
 
-/* ── PROPOSIÇÕES (protótipo) ── */
+/* ── PROPOSIÇÕES ── */
 function TabProposicoes() {
-  const { cor, st } = useTemaEstilos(criarSt);
-  return (
-    <View style={{ padding: 14 }}>
-      <AIPill label="Analisar 47 proposições com IA" />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
-        {['Todos', 'PL', 'PEC', 'REQ', 'PDL'].map((c, i) => (
-          <View key={c} style={[st.filtro, { backgroundColor: i === 0 ? cor.navy : cor.cartao, borderColor: i === 0 ? cor.navy : cor.border }]}>
-            <Text style={{ color: i === 0 ? cor.white : cor.texto, fontFamily: fonte.sb, fontSize: 11.5 }}>{c}</Text>
-          </View>
-        ))}
-      </ScrollView>
-      <Card padding={0}>
-        {PROPOSICOES.map((pl, i) => (
-          <View key={pl.id}>
-            <View style={{ flexDirection: 'row', gap: 12, padding: 14 }}>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <Text style={st.plNum}>{pl.tipo} {pl.numero}</Text>
-                  {pl.resumoIA ? <View style={st.iaBadge}><Text style={st.iaBadgeTxt}>✦ resumo IA</Text></View> : null}
-                </View>
-                <Text style={st.plEmenta} numberOfLines={2}>{pl.ementa}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
-                  <Text style={st.plMeta}>{pl.tema}</Text>
-                  <View style={st.dot} />
-                  <Text style={st.plMeta}>{pl.dataApres}</Text>
-                </View>
-              </View>
-              <Tag tone={pl.situacao.includes('Aprovado') ? 'pos' : pl.situacao === 'Arquivado' ? 'neg' : pl.situacao === 'Aguardando relator' ? 'warn' : 'muted'}>
-                {pl.situacao.split(' ')[0]}
-              </Tag>
-            </View>
-            {i < PROPOSICOES.length - 1 ? <Divider inset={14} /> : null}
-          </View>
-        ))}
-      </Card>
-      <Fonte texto="Dados de exemplo — proposições ainda não ingeridas nesta base." />
-    </View>
-  );
+  return <NaoColetado titulo="Autoria de proposições em coleta"
+    texto="As proposições da Câmara e do Senado já estão na base, mas a autoria (quem apresentou cada uma) ainda está sendo carregada dos arquivos oficiais. Assim que terminar, a lista deste parlamentar aparece aqui." />;
 }
 
-/* ── VOTAÇÕES (protótipo) ── */
-function TabVotacoes() {
+/* ── VOTAÇÕES (REAL) ── */
+function TabVotacoes({ id, partido, ind }: { id: string; partido: string | null; ind: Indicadores | null }) {
   const { cor, st } = useTemaEstilos(criarSt);
-  const sims = VOTACOES.filter((v) => v.voto === 'Sim').length;
-  const naos = VOTACOES.filter((v) => v.voto === 'Não').length;
-  const absts = VOTACOES.filter((v) => v.voto === 'Abstenção').length;
+  const { dado: v, erro } = useCarga<ResumoVotacoes>(() => votacoesParlamentar(id), [id]);
+  if (!v) return <Carregando erro={erro} />;
+  if (v.total === 0) return <NaoColetado titulo="Sem votos nominais" texto="Não há voto nominal registrado para este parlamentar em 2018–2026 (votações secretas não identificam o voto)." />;
+  const segs: { k: Voto; c: string }[] = [
+    { k: 'sim', c: cor.pos }, { k: 'nao', c: cor.neg }, { k: 'abstencao', c: cor.abst },
+    { k: 'obstrucao', c: cor.warn }, { k: 'ausente', c: cor.mutedSoft },
+  ];
+  const vis = segs.filter((g) => v.contagem[g.k] > 0);
   return (
     <View style={{ padding: 14 }}>
-      <Card padding={14}>
-        <Text style={st.secHeadTitle}>Alinhamento em 132 votações nominais · 2025–2026</Text>
-        <View style={{ marginTop: 14, gap: 11 }}>
-          {ALINHAMENTO.map((b) => (
-            <View key={b.label}>
-              <View style={st.rowBetween}>
-                <Text style={st.barLabel}>{b.label}</Text>
-                <Text style={st.barVal}>{b.pct}%</Text>
-              </View>
-              <AlignmentBar pct={b.pct} color={b.color} />
+      {ind?.alinhamentoPct != null ? (
+        <Card padding={14}>
+          <Text style={st.secHeadTitle}>Votou com a maioria do partido · {ind.votacoesAlinhamento} votações</Text>
+          <View style={{ marginTop: 12 }}>
+            <View style={st.rowBetween}>
+              <Text style={st.barLabel}>{partido ?? 'Partido'} (na época de cada voto)</Text>
+              <Text style={st.barVal}>{pct(ind.alinhamentoPct)}%</Text>
             </View>
-          ))}
-        </View>
-      </Card>
-      <View style={{ height: 12 }} />
-      <AICard title="Padrão de voto · IA" body="Alinhou-se ao PSB em 89% das votações de 2025. Desalinhou em 3 pautas: MP 1227 (ICMS), PL 4188 (saneamento) e REQ 1023." />
-      <View style={{ flexDirection: 'row', gap: 6, marginTop: 14 }}>
-        <View style={[st.distSeg, { flex: sims, backgroundColor: cor.pos, borderTopLeftRadius: 9999, borderBottomLeftRadius: 9999 }]}><Text style={st.distTxt}>{sims} SIM</Text></View>
-        <View style={[st.distSeg, { flex: naos, backgroundColor: cor.neg }]}><Text style={st.distTxt}>{naos} NÃO</Text></View>
-        <View style={[st.distSeg, { flex: absts, backgroundColor: cor.abst, borderTopRightRadius: 9999, borderBottomRightRadius: 9999 }]}><Text style={st.distTxt}>{absts} ABST.</Text></View>
+            <AlignmentBar pct={ind.alinhamentoPct} color={cor.navy} />
+          </View>
+          <Text style={[st.plMeta, { marginTop: 10, lineHeight: 15 }]}>
+            Posição do partido = opção mais votada pelos seus membros naquela votação. Fora do cálculo: votação secreta, ausência, empate e bancada com menos de 3 votantes.
+          </Text>
+        </Card>
+      ) : null}
+      <View style={{ flexDirection: 'row', gap: 4, marginTop: 14 }}>
+        {vis.map((g, i) => (
+          <View key={g.k} style={[st.distSeg, { flex: v.contagem[g.k], minWidth: 44, backgroundColor: g.c },
+            i === 0 ? { borderTopLeftRadius: 9999, borderBottomLeftRadius: 9999 } : null,
+            i === vis.length - 1 ? { borderTopRightRadius: 9999, borderBottomRightRadius: 9999 } : null]}>
+            <Text style={st.distTxt} numberOfLines={1}>{v.contagem[g.k]} {ROTULO_VOTO[g.k]}</Text>
+          </View>
+        ))}
       </View>
-      <View style={{ gap: 8, marginTop: 14 }}>
-        {VOTACOES.map((v) => {
-          const tone = v.voto === 'Sim' ? 'pos' : v.voto === 'Não' ? 'neg' : 'abst';
+      <SectionHeader title="Votações mais recentes" sub={`${v.total} votos nominais registrados`} />
+      <View style={{ gap: 8 }}>
+        {v.linhas.map((l) => {
+          const tone = l.voto === 'sim' ? 'pos' : l.voto === 'nao' ? 'neg' : 'abst';
           const c = tone === 'pos' ? cor.pos : tone === 'neg' ? cor.neg : cor.abst;
           return (
-            <Card key={v.id} padding={12} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Card key={l.votacaoId} padding={12} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <View style={[st.votoBox, { backgroundColor: tone === 'pos' ? 'rgba(30,142,92,0.12)' : tone === 'neg' ? 'rgba(198,58,58,0.12)' : 'rgba(107,114,128,0.12)' }]}>
-                <Text style={{ color: c, fontFamily: fonte.xb, fontSize: 11, letterSpacing: 0.4 }}>{v.voto === 'Abstenção' ? 'ABST' : v.voto.toUpperCase()}</Text>
+                <Text style={{ color: c, fontFamily: fonte.xb, fontSize: 10.5, letterSpacing: 0.4 }}>{ROTULO_VOTO[l.voto]}</Text>
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={st.votoTitulo} numberOfLines={2}>{v.titulo}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 }}>
-                  <Text style={st.plMeta}>{v.data}</Text>
-                  <View style={st.dot} />
-                  <Tag tone={v.resultado === 'Aprovada' ? 'pos' : v.resultado === 'Rejeitada' ? 'neg' : 'muted'}>{v.resultado}</Tag>
+                {l.proposicao ? <Text style={st.plNum}>{l.proposicao}</Text> : null}
+                <Text style={st.votoTitulo} numberOfLines={3}>{l.titulo ?? 'Votação sem título na fonte'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+                  <Text style={st.plMeta}>{dataBR(l.data)}</Text>
+                  {l.partidoNaEpoca ? (<><View style={st.dot} /><Text style={st.plMeta}>{l.partidoNaEpoca} na época</Text></>) : null}
+                  {l.resultado ? (<><View style={st.dot} /><Tag tone={l.resultado.startsWith('Aprovad') ? 'pos' : l.resultado.startsWith('Rejeitad') ? 'neg' : 'muted'}>{l.resultado}</Tag></>) : null}
                 </View>
               </View>
             </Card>
           );
         })}
       </View>
-      <Fonte texto="Dados de exemplo — votações ainda não ingeridas nesta base." />
+      <Fonte texto="Câmara dos Deputados / Senado Federal · votos nominais · dado real" />
     </View>
   );
 }
 
-/* ── PRESENÇA (protótipo) ── */
-function TabPresenca() {
+/* ── PRESENÇA (REAL) ── */
+function TabPresenca({ id, ind }: { id: string; ind: Indicadores | null }) {
   const { cor, st } = useTemaEstilos(criarSt);
-  const media = (PRESENCA.reduce((s, v) => s + v, 0) / PRESENCA.length).toFixed(1);
+  const { dado: meses, erro } = useCarga<PresencaMes[]>(() => presencaMensal(id, 12), [id]);
+  if (!meses) return <Carregando erro={erro} />;
+  // Uma linha por mês (soma as casas, se houver as duas no mesmo mês).
+  const porMes = new Map<string, { p: number; c: number }>();
+  for (const m of meses) {
+    const x = porMes.get(m.mes) ?? { p: 0, c: 0 };
+    x.p += m.presencas; x.c += m.convocadas; porMes.set(m.mes, x);
+  }
+  const serie = [...porMes.entries()].sort(([a], [b]) => a.localeCompare(b))
+    .map(([mes, x]) => ({ mes, pct: x.c ? (100 * x.p) / x.c : 0, p: x.p, c: x.c }));
+  const p12 = serie.reduce((s2, m) => s2 + m.p, 0);
+  const c12 = serie.reduce((s2, m) => s2 + m.c, 0);
   return (
     <View style={{ padding: 14 }}>
-      <AICard title="Resumo do Prometeus" body={`Presença média de ${media}% nos últimos 12 meses — 4,2 p.p. acima da bancada do PSB. Maior ausência em julho.`} />
-      <View style={{ height: 12 }} />
       <Card padding={14}>
         <View style={[st.rowBetween, { alignItems: 'baseline', marginBottom: 10 }]}>
           <View>
-            <Text style={st.bigPct}>{media}<Text style={{ fontSize: 16 }}>%</Text></Text>
-            <Text style={st.secHeadTitle}>Presença · 12 meses</Text>
+            <Text style={st.bigPct}>{c12 ? pct((100 * p12) / c12) : '—'}<Text style={{ fontSize: 16 }}>{c12 ? '%' : ''}</Text></Text>
+            <Text style={st.secHeadTitle}>Presença · últimos 12 meses</Text>
           </View>
-          <Tag tone="pos">+4,2 p.p. vs PSB</Tag>
+          <Tag tone="muted">{`${p12} de ${c12} sessões`}</Tag>
         </View>
-        <LineChart data={PRESENCA} labels={PRESENCA_LABELS} w={310} h={120} accent={cor.sky} min={80} max={100} />
+        {serie.length >= 2 ? (
+          <LineChart data={serie.map((m) => Math.round(m.pct))} labels={serie.map((m) => MESES[Number(m.mes.slice(5, 7)) - 1])}
+            w={310} h={120} accent={cor.sky} min={0} max={100} />
+        ) : <Text style={st.vazio}>Poucos meses com sessões para desenhar a série.</Text>}
       </Card>
       <View style={{ height: 12 }} />
-      <Card padding={14}>
-        <Text style={[st.secHeadTitle, { marginBottom: 10 }]}>Presença por tipo de sessão</Text>
-        {PRESENCA_POR_SESSAO.map((s2) => (
-          <View key={s2.label} style={{ marginBottom: 10 }}>
-            <View style={st.rowBetween}><Text style={st.barLabel}>{s2.label}</Text><Text style={st.barVal}>{s2.pct}%</Text></View>
-            <AlignmentBar pct={s2.pct} color={cor.navy} />
+      <Card padding={0}>
+        {serie.slice().reverse().map((m, i, arr) => (
+          <View key={m.mes}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 12, gap: 10 }}>
+              <Text style={{ width: 64, fontFamily: fonte.sb, fontSize: 12.5, color: cor.texto }}>{MESES[Number(m.mes.slice(5, 7)) - 1]}/{m.mes.slice(2, 4)}</Text>
+              <View style={{ flex: 1 }}><AlignmentBar pct={m.pct} color={cor.navy} /></View>
+              <Text style={{ width: 92, textAlign: 'right', fontSize: 11.5, color: cor.muted }}>{pct(m.pct)}% · {m.c} {m.c === 1 ? 'sessão' : 'sessões'}</Text>
+            </View>
+            {i < arr.length - 1 ? <Divider inset={12} /> : null}
           </View>
         ))}
       </Card>
-      <Fonte texto="Dados de exemplo — presença ainda não ingerida nesta base." />
+      {ind?.presencaPct != null ? (
+        <Text style={[st.plMeta, { marginTop: 10 }]}>Desde 2018: {pct(ind.presencaPct)}% ({ind.presencas} de {ind.convocadas} sessões).</Text>
+      ) : null}
+      <Fonte texto="Câmara: lista de presença do Plenário · Senado: comparecimento em votações · só sessões com lista coletada; períodos de licença não contam" />
     </View>
   );
 }
@@ -490,90 +525,61 @@ function TabEmendas({ emd }: { emd: ResumoEmendas | null }) {
   );
 }
 
-/* ── DISCURSOS (protótipo) ── */
-function TabDiscursos() {
+/* ── DISCURSOS (REAL) ── */
+function TabDiscursos({ id }: { id: string }) {
   const { cor, st } = useTemaEstilos(criarSt);
+  const { dado: d, erro } = useCarga<ResumoDiscursos>(() => discursosParlamentar(id), [id]);
+  const [tema, setTema] = useState<string | null>(null);
+  if (!d) return <Carregando erro={erro} />;
+  if (d.total === 0) return <NaoColetado titulo="Sem discursos registrados" texto="Não há discurso deste parlamentar na base (2018–2026)." />;
+  const lista = (tema ? d.linhas.filter((x) => x.temas.includes(tema)) : d.linhas).slice(0, 30);
   return (
     <View style={{ padding: 14 }}>
-      <AIPill label="Analisar temas dos discursos" />
+      <Text style={st.secHeadTitle}>{d.total} discursos · temas mais frequentes</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
-        {DISCURSO_TEMAS.map((t, i) => (
-          <View key={t} style={[st.filtro, { backgroundColor: i === 0 ? cor.navy : cor.cartao, borderColor: i === 0 ? cor.navy : cor.border }]}>
-            <Text style={{ color: i === 0 ? cor.white : cor.texto, fontFamily: fonte.sb, fontSize: 11 }}>{t}</Text>
-          </View>
-        ))}
+        {[{ tema: 'Todos', n: d.linhas.length }, ...d.temas].map((t) => {
+          const sel = (t.tema === 'Todos' && !tema) || t.tema === tema;
+          return (
+            <Pressable key={t.tema} onPress={() => setTema(t.tema === 'Todos' ? null : t.tema)}
+              style={[st.filtro, { backgroundColor: sel ? cor.navy : cor.cartao, borderColor: sel ? cor.navy : cor.border }]}>
+              <Text style={{ color: sel ? cor.white : cor.texto, fontFamily: fonte.sb, fontSize: 11 }}>{t.tema} · {t.n}</Text>
+            </Pressable>
+          );
+        })}
       </ScrollView>
       <View style={{ gap: 10 }}>
-        {DISCURSOS.map((d) => (
-          <Card key={d.id} padding={14}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <Tag tone="muted">{d.tipo}</Tag>
-              <Tag tone="sky">{d.tema}</Tag>
-              <Text style={{ marginLeft: 'auto', fontSize: 10.5, color: cor.muted, fontFamily: fonte.sb }}>{d.data} · {d.dur}</Text>
+        {lista.map((x) => (
+          <Card key={x.id} padding={14}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+              {x.tipo ? <Tag tone="muted">{x.tipo}</Tag> : null}
+              {x.temas[0] ? <Tag tone="sky">{x.temas[0]}</Tag> : null}
+              <Text style={{ marginLeft: 'auto', fontSize: 10.5, color: cor.muted, fontFamily: fonte.sb }}>{dataBR(x.data)}</Text>
             </View>
-            <Text style={{ fontSize: 13, color: cor.ink, lineHeight: 20 }}>{d.resumo}</Text>
+            <Text style={{ fontSize: 13, color: cor.ink, lineHeight: 20 }}>{x.sumario ?? 'Sumário não publicado pela fonte.'}</Text>
+            {x.urlTexto || x.urlVideo ? (
+              <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
+                {x.urlTexto ? <Pressable onPress={() => Linking.openURL(x.urlTexto!)}><Text style={st.link}>íntegra ↗</Text></Pressable> : null}
+                {x.urlVideo ? <Pressable onPress={() => Linking.openURL(x.urlVideo!)}><Text style={st.link}>vídeo ↗</Text></Pressable> : null}
+              </View>
+            ) : null}
           </Card>
         ))}
       </View>
-      <Fonte texto="Dados de exemplo — discursos ainda não ingeridos nesta base." />
+      <Fonte texto={`Câmara dos Deputados / Senado Federal · sumário e palavras-chave da fonte · ${frescor(d.frescor)}`} />
     </View>
   );
 }
 
-/* ── AGENDA (protótipo) ── */
+/* ── AGENDA ── */
 function TabAgenda() {
-  const { cor, st } = useTemaEstilos(criarSt);
-  return (
-    <View style={{ padding: 14 }}>
-      <SectionHeader title="Próximos compromissos" sub="Agenda pública oficial" />
-      <View style={{ paddingLeft: 24, position: 'relative' }}>
-        <View style={st.timeline} />
-        {AGENDA.map((e, i) => (
-          <View key={i} style={{ marginBottom: 14, position: 'relative' }}>
-            <View style={st.timelineDot} />
-            <Card padding={12}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                <Tag tone={e.tipo === 'Comissão' ? 'navy' : e.tipo === 'Externa' ? 'sky' : 'muted'}>{e.tipo}</Tag>
-                <Text style={{ fontSize: 10.5, color: cor.muted, fontFamily: fonte.b, letterSpacing: 0.6 }}>{e.data.toUpperCase()}</Text>
-              </View>
-              <Text style={{ fontFamily: fonte.b, fontSize: 13.5, color: cor.texto }}>{e.titulo}</Text>
-              <Text style={{ marginTop: 4, fontSize: 11.5, color: cor.muted }}>{e.local}</Text>
-            </Card>
-          </View>
-        ))}
-      </View>
-      <Fonte texto="Dados de exemplo — agenda ainda não ingerida nesta base." />
-    </View>
-  );
+  return <NaoColetado titulo="Agenda pessoal em coleta"
+    texto="A agenda da Câmara e do Senado (reuniões e sessões) já está na base, mas a ligação de cada evento a este parlamentar depende das comissões de que ele participa — em coleta. Enquanto isso, a agenda geral está na aba Calendário." />;
 }
 
-/* ── ÓRGÃOS (protótipo) ── */
+/* ── ÓRGÃOS ── */
 function TabOrgaos() {
-  const { cor, st } = useTemaEstilos(criarSt);
-  return (
-    <View style={{ padding: 14 }}>
-      <SectionHeader title="Comissões e frentes" />
-      <View style={{ gap: 8 }}>
-        {ORGAOS.map((o) => (
-          <Card key={o.id} padding={12}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={[st.orgIcon, { backgroundColor: o.cor }]}>
-                <Icon name={o.nome.startsWith('Frente') ? 'star' : 'building'} size={18} color={cor.white} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: fonte.b, fontSize: 13, color: cor.texto, lineHeight: 17 }}>{o.nome}</Text>
-                <View style={{ marginTop: 3, flexDirection: 'row' }}>
-                  <Tag tone={o.cargo.includes('Coord') || o.cargo.includes('Vice') ? 'sky' : 'muted'}>{o.cargo}</Tag>
-                </View>
-              </View>
-              <Icon name="chevR" size={15} color={cor.mutedSoft} />
-            </View>
-          </Card>
-        ))}
-      </View>
-      <Fonte texto="Dados de exemplo — órgãos ainda não ingeridos nesta base." />
-    </View>
-  );
+  return <NaoColetado titulo="Comissões e frentes em coleta"
+    texto="A lista de comissões de que este parlamentar é membro (titular, suplente, presidente…) está sendo carregada dos arquivos oficiais de órgãos da Câmara e do Senado." />;
 }
 
 const criarSt = (cor: Tema) => StyleSheet.create({
