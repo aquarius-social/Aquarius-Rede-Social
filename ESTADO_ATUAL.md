@@ -37,6 +37,18 @@ ano; `reparar` repõe votações; mensal no dia 1, só conferência). Migration 
 `reconciliacao_despesa(source, ano)` (só service_role). Roda na Action porque
 `www.camara.leg.br`/`www.senado.gov.br` são bloqueados no ambiente de dev.
 
+**🔴 Despesas Câmara — gasto por deputado ERRADO no app (achado 2026-12-04):** a fonte
+publica `codDocumento=0` para MUITAS linhas distintas — passagens aéreas SIGEPA (com
+estornos), ramal, Correios. Virava NULL: (1) o dedup do lote colapsava todas numa só por
+deputado-ano → 2018: −34 mil linhas (−11,8%), −2,4% em R$; (2) NULL nunca colide no índice
+único → cada coleta diária gravava MAIS uma cópia → 2026: 4.494 linhas nulas, R$ 6,45 mi,
+até 9 cópias da mesma passagem. Correção: `codigo_sintetico` (negativo, estável, sha256 do
+conteúdo com valor COM sinal). Ação: `backfill-despesas.yml` 2018–2026; DEPOIS, migration
+de limpeza apaga as linhas `camara.despesas` com `cod_documento` NULL (obsoletas). Até a
+limpeza, 2025/2026 ficam ainda mais inflados (linhas novas + cópias velhas).
+**CEAPS (Senado):** sem esse bug (0 nulos), mas −2,4% vs arquivo — provável senador não
+resolvido por nome (pulado por desenho). A investigar.
+
 **Buraco de escrita (0044) — exposição:** só 10 views eram auto-atualizáveis, sobre 7
 tabelas: `proposicao, tramitacao, evento, emenda, orgao_membro, lideranca, profiles`.
 Votação, voto, despesa, presença, discurso **nunca** estiveram graváveis. Nas 7 expostas:
