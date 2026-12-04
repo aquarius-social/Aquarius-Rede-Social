@@ -27,6 +27,7 @@ from orquestracao.orquestrador import ingerir
 from persistencia.supabase_adapter import criar_banco_supabase
 from pipeline.coletor import JanelaMovel
 from pipeline.http import ClienteHttpUrllib
+from pipeline.legislatura import anos_abertos, legislatura_vigente
 from senado.despesas import baixar_ceaps_urllib
 from transparencia.autores import abrir_mapa_padrao
 
@@ -68,7 +69,7 @@ def main() -> None:
     # Senado ligado (o passo é gated no orquestrador).
     anos_ceaps_env = os.environ.get("AQUARIUS_CEAPS_ANOS")
     anos_ceaps = ([int(a) for a in anos_ceaps_env.split(",") if a.strip()]
-                  if anos_ceaps_env else [datetime.now(timezone.utc).year])
+                  if anos_ceaps_env else anos_abertos(datetime.now(timezone.utc).date()))
 
     r = ingerir(
         http, banco,
@@ -88,8 +89,10 @@ def main() -> None:
         # cada rodada). A rodada LEVE desliga (AQUARIUS_CEAPS=0); a semanal pega.
         coletar_despesas_senado=_flag("AQUARIUS_CEAPS"),
         # Roster COMPLETO da legislatura do Senado (titulares + suplentes) — fecha
-        # a lacuna dos licenciados/suplentes em CEAPS/emendas (§6.4). 57 = atual.
-        legislatura_senado=int(os.environ.get("AQUARIUS_LEGISLATURA_SENADO", "57")),
+        # a lacuna dos licenciados/suplentes em CEAPS/emendas (§6.4). Padrão: a
+        # vigente na data (58ª a partir de 2027-02-01; antes era "57" fixo).
+        legislatura_senado=int(os.environ.get("AQUARIUS_LEGISLATURA_SENADO")
+                               or legislatura_vigente(datetime.now(timezone.utc).date())),
         # Discursos das duas casas (Área G): por parlamentar, volumoso. Padrão
         # LIGADO na rodada completa; desligue na leve com AQUARIUS_DISCURSOS=0.
         coletar_discursos=_flag("AQUARIUS_DISCURSOS"),

@@ -76,6 +76,7 @@ from persistencia.repositorio import (
     salvar_votos_nominais,
 )
 from pipeline.coletor import ClienteHttp, JanelaMovel, PoliticaRetry
+from pipeline.legislatura import legislatura_vigente
 from resolucao.normalizacao import normalizar
 from senado.coletivos import (
     FONTE_BLOCOS_SENADO, FONTE_COMISSOES_SENADO,
@@ -455,8 +456,8 @@ def ingerir(
             rd = rodada_despesas(
                 cliente_http, d["id_fonte"], ano=ano,
                 # A API de despesas da Câmara EXIGE idLegislatura (sem ele, 200 +
-                # lista vazia). A rodada incremental que não informa cai na atual (57).
-                id_legislatura=id_legislatura or 57,
+                # lista vazia). A rodada que não informa usa a vigente em `ate`.
+                id_legislatura=id_legislatura or legislatura_vigente(ate),
                 canario_validado=canario_validado,
                 linha_base=base.despesas, politica=politica)
             # Bronze de despesa: id composto deputado:documento:parcela.

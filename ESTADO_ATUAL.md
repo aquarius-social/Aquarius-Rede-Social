@@ -69,6 +69,13 @@ plantado. UPDATE de valor não deixa rastro (sem `audit_log`); a recoleta por up
 sobrescreve — proposições (agora), emendas/eventos/órgãos/lideranças já recolhidos
 em 12-02/03. Falta recolher matérias e tramitações do Senado para cobrir 100%.
 
+**Virada para a 58ª legislatura (2027-02-01, confirmada em `/legislaturas/58`):** a
+ingestão diária tinha "57" fixo — roster do Senado, fallback de despesas, comissões
+(`AQUARIUS_ORGAOS_LEGISLATURAS: '57'`) e o selo do app. Agora tudo sai de
+`pipeline/legislatura.py` (`legislatura_vigente`, troca em 1º/fev). E em jan–mar o
+ano anterior continua aberto (`anos_abertos`): despesas da Câmara, CEAPS e autoria
+recarregam também o ano que acabou — antes, em janeiro, o rabo de dezembro se perdia.
+
 ## 🟢 Atualização 2026-12-03
 
 ### Onde estamos
