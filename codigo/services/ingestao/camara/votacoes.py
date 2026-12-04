@@ -115,19 +115,39 @@ TAMANHO_CAMARA = 513
 # None. Dado ausente é melhor que dado errado (Metodologia, seção 1). O que este
 # parser extrai é reconciliado depois contra a soma dos nominais (§5.2).
 
+# Separador entre rótulo e número: ":" no padrão, mas a fonte é digitada à mão
+# e traz "Sim, 21" (70 votações de comissão em 2021–22), "não; 12" e "não: ; 243".
+_SEP = r"[\s:;,]*"
+# Abstenção aparece abreviada e com erro de digitação na própria fonte: "abst",
+# "abstensão", "abtenção", "abstenções" (achado 2026-12-04, arquivos 2018–2025).
+_ABST = r"(?:abst\w*|abten\w*)"
+_OBST = r"obstru\w*"
 _RE_ROTULO = {
-    "sim":       re.compile(r"\bsim\b\s*:?\s*(\d+)", re.I),
-    "nao":       re.compile(r"\bn[ãa]o\b\s*:?\s*(\d+)", re.I),
-    "abstencao": re.compile(r"\babstenç?[ãa]o\b\s*:?\s*(\d+)", re.I),
-    "obstrucao": re.compile(r"\bobstruç?[ãa]o\b\s*:?\s*(\d+)", re.I),
+    "sim":       re.compile(r"\bsim\b" + _SEP + r"(\d+)", re.I),
+    "nao":       re.compile(r"\bn[ãa]o\b" + _SEP + r"(\d+)", re.I),
+    "abstencao": re.compile(r"\b" + _ABST + _SEP + r"(\d+)", re.I),
+    "obstrucao": re.compile(r"\b" + _OBST + _SEP + r"(\d+)", re.I),
 }
 # Formato "N votos \"Sim\"" — número ANTES do rótulo, usado em comissões.
+# Também 'N "Obstruções"' (sem "votos", mas com aspas).
 _RE_VOTOS_ROTULO = re.compile(
-    r"(\d+)\s+votos?\s+\"?(sim|n[ãa]o|abstenç?[ãa]o|obstruç?[ãa]o)\"?", re.I
+    r"(\d+)\s+(?:votos?\s+\"?|\")(sim|n[ãa]o|" + _ABST + "|" + _OBST + r")\"?", re.I
 )
-_ROTULO_CANON = {"sim": "sim", "não": "nao", "nao": "nao",
-                 "abstenção": "abstencao", "abstencao": "abstencao",
-                 "obstrução": "obstrucao", "obstrucao": "obstrucao"}
+
+
+def _canon(rotulo: str) -> str | None:
+    r = rotulo.lower()
+    if r == "sim":
+        return "sim"
+    if r in ("não", "nao"):
+        return "nao"
+    if r.startswith(("abst", "abten")):
+        return "abstencao"
+    if r.startswith("obstru"):
+        return "obstrucao"
+    return None
+
+
 # Total declarado: "total: 370" (plenário) ou "Total de Votantes: 14" (comissão).
 _RE_TOTAL = re.compile(r"total(?:\s+de\s+votantes)?\s*:?\s*(\d+)", re.I)
 
@@ -144,17 +164,20 @@ def extrair_placar(descricao: str | None) -> dict | None:
     texto = descricao
     contagem: dict[str, int] = {}
 
-    # Formato rótulo-dois-pontos (plenário e comissão-com-rótulo).
+    # Formato "N votos \"Rótulo\"" PRIMEIRO: com vírgula aceita como separador,
+    # o formato rótulo leria "10 votos não, 1 voto sim" como não=1.
+    for m in _RE_VOTOS_ROTULO.finditer(texto):
+        canon = _canon(m.group(2))
+        if canon and canon not in contagem:
+            contagem[canon] = int(m.group(1))
+
+    # Formato rótulo-dois-pontos (plenário e comissão-com-rótulo) — completa.
     for chave, rx in _RE_ROTULO.items():
+        if chave in contagem:
+            continue
         m = rx.search(texto)
         if m:
             contagem[chave] = int(m.group(1))
-
-    # Formato "N votos \"Rótulo\"" — preenche o que faltar.
-    for m in _RE_VOTOS_ROTULO.finditer(texto):
-        canon = _ROTULO_CANON.get(m.group(2).lower())
-        if canon and canon not in contagem:
-            contagem[canon] = int(m.group(1))
 
     if not contagem:
         return None
@@ -419,7 +442,10 @@ def _placar_coerente(registro: dict) -> Violacao | None:
     if total is None or not presentes:
         return None
     soma = sum(presentes)
-    if soma != total:
+    # O total do plenário INCLUI quem presidiu (Artigo 17), que não é posição:
+    # "Sim: 440; não: 15; total: 456" com votosOutros=1 no arquivo oficial
+    # (15 casos 2018–2025). Aceita-se soma+1; qualquer outra diferença é erro.
+    if total not in (soma, soma + 1):
         return Violacao(
             "precisao",
             f"placar incoerente: soma das posições {soma} ≠ total declarado {total}",
