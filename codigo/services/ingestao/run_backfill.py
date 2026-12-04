@@ -44,11 +44,22 @@ from transparencia.autores import abrir_mapa_padrao
 def legislatura_do_ano(ano: int) -> int:
     """Mapeia um ano-calendário à legislatura predominante (para saber QUAIS
     parlamentares ingerir). 55ª: 2015–2019 · 56ª: 2019–2023 · 57ª: 2023–2027."""
-    if ano <= 2018:
-        return 55
-    if ano <= 2022:
-        return 56
-    return 57
+    # Legislaturas de 4 anos a partir de 2015 (55ª). Fórmula geral: 2027 → 58ª.
+    return 55 + (max(ano, 2015) - 2015) // 4
+
+
+def legislatura_que_encerra(ano: int) -> int | None:
+    """Legislatura que TERMINA em janeiro deste ano (troca em 1º/fev), ou None.
+
+    Achado 2026-12-04: a despesa de JANEIRO do ano de troca fica sob o
+    `idLegislatura` ANTERIOR — para todos, inclusive reeleitos (verificado ao
+    vivo: deputado 62881, jan/2019 → 27 linhas na 55ª, 0 na 56ª). Consultar só a
+    legislatura do ano perdia janeiro inteiro (2019: 625 linhas em jan contra
+    ~24 mil nos outros meses; −R$ 14 mi).
+    """
+    if ano >= 2019 and (ano - 2015) % 4 == 0:
+        return legislatura_do_ano(ano) - 1
+    return None
 
 
 def janelas_do_ano(ano: int, fatias: int = 1) -> list[tuple[date, int]]:
@@ -162,6 +173,31 @@ def main() -> None:
                 raise
             except Exception:  # noqa: BLE001 — um ano que falha não derruba o backfill
                 print(f"    ERRO no ano {ano} — pulando (reveja depois):")
+                traceback.print_exc()
+
+        # Janeiro do ano de troca: despesas sob a legislatura que encerra.
+        anterior = legislatura_que_encerra(ano)
+        if anterior is not None and _flag("AQUARIUS_DESPESAS"):
+            print(f"\n>>> Ano {ano}: despesas de janeiro sob a legislatura {anterior}...",
+                  flush=True)
+            try:
+                r = ingerir(
+                    http, banco, ate=date(ano, 12, 31), janela=JanelaMovel(dias=366),
+                    id_legislatura=anterior, legislatura_senado=anterior,
+                    enriquecer_deputados=False, coletar_historico=False,
+                    coletar_despesas=True, ano_despesas=ano,
+                    cliente_transparencia=None, anos_emendas=[],
+                    coletar_senado=False, coletar_despesas_senado=False,
+                    coletar_discursos=False, coletar_eventos=False,
+                    persistir_bronze=_flag("AQUARIUS_BRONZE"),
+                    coletar_proposicoes=False, coletar_votacoes=False,
+                    coletar_votacoes_camara=False, coletar_tramitacoes=False,
+                    baixar_ceaps=None, anos_ceaps=[],
+                    abrir_mapa_autores=abrir_mapa_padrao,
+                )
+                print(f"    OK {ano} (leg {anterior}): despesas={r.despesas_salvas}", flush=True)
+            except Exception:  # noqa: BLE001
+                print(f"    ERRO no ano {ano} (legislatura {anterior}) — reveja:")
                 traceback.print_exc()
 
     print("\n=== BACKFILL concluído ===")

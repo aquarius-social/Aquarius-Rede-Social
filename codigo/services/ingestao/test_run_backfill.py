@@ -30,3 +30,22 @@ class TestJanelasDoAno(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLegislaturas(unittest.TestCase):
+    def test_legislatura_do_ano(self):
+        from run_backfill import legislatura_do_ano
+        self.assertEqual([legislatura_do_ano(a) for a in (2018, 2019, 2022, 2023, 2026, 2027)],
+                         [55, 56, 56, 57, 57, 58])
+
+    def test_ano_de_troca_consulta_a_legislatura_que_encerra(self):
+        # janeiro de 2019 vive sob a 55ª (verificado ao vivo, 2026-12-04)
+        from run_backfill import legislatura_que_encerra
+        self.assertEqual(legislatura_que_encerra(2019), 55)
+        self.assertEqual(legislatura_que_encerra(2023), 56)
+        self.assertEqual(legislatura_que_encerra(2027), 57)
+
+    def test_ano_comum_nao_consulta_outra(self):
+        from run_backfill import legislatura_que_encerra
+        for ano in (2018, 2020, 2021, 2022, 2024, 2025, 2026):
+            self.assertIsNone(legislatura_que_encerra(ano), ano)
