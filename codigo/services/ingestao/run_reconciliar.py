@@ -1,0 +1,220 @@
+"""Reconciliação banco × fonte oficial (arquivos anuais bulk), por ano.
+
+Nasceu da conferência de 2026-12-04, que achou dois buracos que a coleta
+incremental NÃO via: (1) proposições truncadas pelo teto de páginas (corrigido
+no coletor); (2) a LISTA `/votacoes?dataInicio=…` da Câmara omite dias inteiros
+na própria fonte (28/04/2021: 0 na lista, 197 no arquivo anual). Contar contra o
+arquivo anual é a única forma de ver isso — "ausência concluída de amostra".
+
+Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
+  proposicoes — contagem por tipo: arquivo `proposicoes-{ano}.csv` × banco.
+  votacoes    — ids do arquivo `votacoes-{ano}.csv` × banco; com
+                `AQUARIUS_RECONC_REPARAR=1` busca o DETALHE (+ votos) das que
+                faltam e grava (upsert, idempotente).
+  despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
+                `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
+  ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
+
+Ano: `AQUARIUS_RECONC_ANO` (um por job, para rodar em matriz). Só leitura,
+exceto o reparo de votações. Escreve o resumo em $GITHUB_STEP_SUMMARY se houver.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import os
+import tempfile
+import time
+import urllib.request
+import zipfile
+from collections import Counter
+
+from env_local import carregar_env
+
+UA = {"User-Agent": "AquariusIngest/1.0", "Accept": "*/*"}
+URL_PROP = "https://dadosabertos.camara.leg.br/arquivos/proposicoes/csv/proposicoes-{ano}.csv"
+URL_VOT = "https://dadosabertos.camara.leg.br/arquivos/votacoes/csv/votacoes-{ano}.csv"
+URL_DESP = "https://www.camara.leg.br/cotas/Ano-{ano}.csv.zip"
+TIPOS_FONTE = {"PL": "PL", "PLP": "PLP", "PEC": "PEC", "PDL": "PDL", "MPV": "MP"}
+
+csv.field_size_limit(10**9)
+
+
+def _baixar(url: str, destino: str, tentativas: int = 4) -> str:
+    for i in range(tentativas):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=300) as r, open(destino, "wb") as f:
+                while bloco := r.read(1 << 20):
+                    f.write(bloco)
+            return destino
+        except Exception:  # noqa: BLE001 — rede de governo: tenta de novo
+            if i == tentativas - 1:
+                raise
+            time.sleep(10 * (i + 1))
+    return destino
+
+
+def _valor(v: str | None) -> float:
+    s = (v or "").strip()
+    if not s:
+        return 0.0
+    if "," in s:                       # formato BR: 1.234,56
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def _contar(raw, tabela: str, **filtros) -> int:
+    q = raw.table(tabela).select("id", count="exact")
+    for k, v in filtros.items():
+        q = q.eq(k, v)
+    return q.limit(1).execute().count or 0
+
+
+# -----------------------------------------------------------------------------
+
+def proposicoes(raw, ano: int, tmp: str) -> list[str]:
+    arq = _baixar(URL_PROP.format(ano=ano), f"{tmp}/prop.csv")
+    fonte: Counter = Counter()
+    with open(arq, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f, delimiter=";"):
+            if r.get("siglaTipo") in TIPOS_FONTE and r.get("ano") == str(ano):
+                fonte[TIPOS_FONTE[r["siglaTipo"]]] += 1
+    out = []
+    for tipo in sorted(set(TIPOS_FONTE.values())):
+        banco = _contar(raw, "proposicao", casa_origem="camara", ano=ano, tipo=tipo)
+        out.append(_linha(f"proposição {tipo}", fonte[tipo], banco))
+    return out
+
+
+def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
+    arq = _baixar(URL_VOT.format(ano=ano), f"{tmp}/vot.csv")
+    with open(arq, encoding="utf-8-sig") as f:
+        ids = [r["id"] for r in csv.DictReader(f, delimiter=";") if r.get("id")]
+    no_banco: set[str] = set()
+    for i in range(0, len(ids), 200):
+        lote = ids[i:i + 200]
+        res = (raw.table("votacao").select("id_na_fonte")
+               .eq("casa", "camara").in_("id_na_fonte", lote).execute())
+        no_banco |= {x["id_na_fonte"] for x in res.data or []}
+    faltam = [v for v in ids if v not in no_banco]
+    out = [_linha("votação (ids)", len(ids), len(no_banco))]
+    if faltam:
+        out.append(f"- faltavam {len(faltam)}; ex.: {', '.join(faltam[:5])}")
+    if reparar and faltam:
+        out.append(f"- **reparo:** {_reparar_votacoes(banco_sb, faltam)}")
+    return out
+
+
+def _reparar_votacoes(banco, faltam: list[str]) -> str:
+    from camara.votacoes import rodada_votacoes_por_ids
+    from persistencia.repositorio import (
+        lookup_id_externo, salvar_bronze, salvar_votacoes, salvar_votos_nominais)
+    from pipeline.coletor import PoliticaRetry
+    from pipeline.http import ClienteHttpUrllib
+
+    http, politica, lookup = ClienteHttpUrllib(), PoliticaRetry(), lookup_id_externo(banco)
+    gravadas = votos = sem_detalhe = 0
+    for i in range(0, len(faltam), 50):
+        lote = faltam[i:i + 50]
+        r = rodada_votacoes_por_ids(http, lote, lookup=lookup, politica=politica)
+        if r.votacoes_prata is None:
+            sem_detalhe += len(lote)
+            continue
+        sem_detalhe += len(lote) - len(r.detalhes_bronze)
+        salvar_bronze(banco, r.detalhes_bronze)
+        for vid, vb in r.votos_bronze.items():
+            salvar_bronze(banco, vb, id_na_fonte_de=lambda x, vid=vid: (
+                f"{vid}:{(x.payload.get('deputado_') or {}).get('id')}"))
+        gravadas += salvar_votacoes(banco, r.votacoes_prata.aprovados)
+        for vid, rv in r.nominais.items():
+            votos += salvar_votos_nominais(banco, vid, rv.resolvidos)
+        print(f"  reparo: {min(i + 50, len(faltam))}/{len(faltam)} "
+              f"gravadas={gravadas} votos={votos}", flush=True)
+    return f"{gravadas} votações e {votos} votos gravados; {sem_detalhe} sem detalhe na fonte"
+
+
+def despesas_camara(raw, ano: int, tmp: str) -> list[str]:
+    arq = _baixar(URL_DESP.format(ano=ano), f"{tmp}/desp.zip")
+    n = n_dep = 0
+    soma = soma_dep = 0.0
+    with zipfile.ZipFile(arq) as z, z.open(z.namelist()[0]) as f:
+        for r in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"), delimiter=";"):
+            v = _valor(r.get("vlrLiquido"))
+            n += 1
+            soma += v
+            if (r.get("ideCadastro") or "").strip():   # sem ideCadastro = liderança
+                n_dep += 1
+                soma_dep += v
+    b = raw.rpc("reconciliacao_despesa", {"p_source": "camara.despesas", "p_ano": ano}).execute().data[0]
+    return [_linha("despesa Câmara (linhas, só deputados)", n_dep, b["registros"]),
+            _linha_valor("despesa Câmara (R$ líquido, só deputados)", soma_dep, float(b["soma_liquido"])),
+            f"- arquivo inteiro (com lideranças): {n:,} linhas, R$ {soma:,.2f}"]
+
+
+def ceaps(raw, ano: int) -> list[str]:
+    from senado.despesas import _linhas_csv, _valor as valor_br, URL_MODELO, baixar_ceaps_urllib
+    linhas = _linhas_csv(baixar_ceaps_urllib(URL_MODELO.format(ano=ano), timeout=300))
+    soma = sum(valor_br(r.get("VALOR_REEMBOLSADO")) or 0.0 for r in linhas)
+    b = raw.rpc("reconciliacao_despesa", {"p_source": "senado.ceaps", "p_ano": ano}).execute().data[0]
+    return [_linha("CEAPS (linhas)", len(linhas), b["registros"]),
+            _linha_valor("CEAPS (R$ reembolsado)", soma, float(b["soma_liquido"]))]
+
+
+# -----------------------------------------------------------------------------
+
+def _linha(rotulo: str, fonte: int, banco: int) -> str:
+    d = banco - fonte
+    pct = (100.0 * d / fonte) if fonte else 0.0
+    marca = "✅" if abs(pct) < 0.5 else ("⚠️" if abs(pct) < 3 else "🔴")
+    return f"- {marca} {rotulo}: fonte {fonte:,} · banco {banco:,} · Δ {d:+,} ({pct:+.1f}%)"
+
+
+def _linha_valor(rotulo: str, fonte: float, banco: float) -> str:
+    d = banco - fonte
+    pct = (100.0 * d / fonte) if fonte else 0.0
+    marca = "✅" if abs(pct) < 0.5 else ("⚠️" if abs(pct) < 3 else "🔴")
+    return f"- {marca} {rotulo}: fonte R$ {fonte:,.2f} · banco R$ {banco:,.2f} · Δ {pct:+.2f}%"
+
+
+def main() -> None:
+    carregar_env()
+    from supabase import create_client
+    from persistencia.supabase_adapter import BancoSupabase
+
+    raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    ano = int(os.environ["AQUARIUS_RECONC_ANO"])
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,despesas,ceaps").split(",")
+    reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
+
+    saida = [f"### Reconciliação {ano}"]
+    with tempfile.TemporaryDirectory() as tmp:
+        for parte in (p.strip() for p in partes if p.strip()):
+            try:
+                if parte == "proposicoes":
+                    saida += proposicoes(raw, ano, tmp)
+                elif parte == "votacoes":
+                    saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
+                elif parte == "despesas":
+                    saida += despesas_camara(raw, ano, tmp)
+                elif parte == "ceaps":
+                    saida += ceaps(raw, ano)
+            except Exception as e:  # noqa: BLE001 — uma parte não derruba as outras
+                saida.append(f"- ❌ {parte}: erro {type(e).__name__}: {e}")
+            print("\n".join(saida[-4:]), flush=True)
+
+    texto = "\n".join(saida) + "\n"
+    print(texto)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(texto)
+    if any("❌" in l for l in saida):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

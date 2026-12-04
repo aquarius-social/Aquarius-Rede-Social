@@ -698,14 +698,64 @@ def rodada_votacoes(
             estado=contrato.estado, detalhe=contrato.detalhe,
             votacoes_bronze=votacoes_bronze,
         )
+    return _detalhar_e_nominais(
+        cliente, votacoes_bronze, contrato.estado, contrato.detalhe,
+        lookup=lookup, politica=politica, coletar_nominais=coletar_nominais)
 
+
+def rodada_votacoes_por_ids(
+    cliente: ClienteHttp,
+    ids_fonte: list[str],
+    *,
+    lookup: LookupIdExterno,
+    politica: PoliticaRetry = PoliticaRetry(),
+    coletar_nominais: bool = True,
+) -> ResultadoRodadaVotacoes:
+    """Rodada a partir de uma LISTA DE IDS conhecida (ex.: arquivo anual bulk).
+
+    Achado 2026-12-04: a lista `/votacoes?dataInicio=…` da Câmara tem BURACOS na
+    própria fonte — 28/04/2021 devolve 0 itens, mas o arquivo `votacoes-2021.csv`
+    traz 197 e o detalhe `/votacoes/{id}` de cada uma responde. Recoletar pela
+    lista não repõe; é preciso partir dos ids do arquivo. O detalhe tem os campos
+    da lista e mais `proposicoesAfetadas`, então segue o mesmo caminho prata.
+    Um id cujo detalhe falha é PULADO (não há payload de lista para cair).
+    """
+    bronze: list[RegistroBronze] = []
+    for vid in ids_fonte:
+        try:
+            reg = coletar_bronze_votacao_detalhe(cliente, vid, politica=politica)
+        except (ErroFalha, ErroInstabilidade):
+            continue
+        if reg.payload.get("id"):
+            bronze.append(reg)
+    if not bronze:
+        return ResultadoRodadaVotacoes(
+            estado=EstadoContrato.FALHA, detalhe="nenhum detalhe coletado",
+            votacoes_bronze=[])
+    return _detalhar_e_nominais(
+        cliente, bronze, EstadoContrato.OK, "por ids (detalhe)",
+        lookup=lookup, politica=politica, coletar_nominais=coletar_nominais,
+        ja_detalhados=True)
+
+
+def _detalhar_e_nominais(
+    cliente: ClienteHttp,
+    votacoes_bronze: list[RegistroBronze],
+    estado: EstadoContrato,
+    detalhe: str,
+    *,
+    lookup: LookupIdExterno,
+    politica: PoliticaRetry,
+    coletar_nominais: bool,
+    ja_detalhados: bool = False,
+) -> ResultadoRodadaVotacoes:
     # O contrato roda sobre a LISTA (barata). A transformação prata, porém,
     # precisa do DETALHE de cada votação — é só lá que existe
     # `proposicoesAfetadas` (Metodologia §10). Buscamos um detalhe por votação.
     # Se o detalhe falhar, não derruba a rodada: cai no payload da lista, e a
     # matéria fica None (degradação honesta, não invenção).
-    detalhes_bronze: list[RegistroBronze] = []
-    for reg in votacoes_bronze:
+    detalhes_bronze: list[RegistroBronze] = list(votacoes_bronze) if ja_detalhados else []
+    for reg in ([] if ja_detalhados else votacoes_bronze):
         vid = str(reg.payload.get("id"))
         try:
             detalhes_bronze.append(
@@ -743,7 +793,7 @@ def rodada_votacoes(
                 placar_violacoes[vid] = viols
 
     return ResultadoRodadaVotacoes(
-        estado=contrato.estado, detalhe=contrato.detalhe,
+        estado=estado, detalhe=detalhe,
         votacoes_bronze=votacoes_bronze, votacoes_prata=prata,
         nominais=nominais, placar_violacoes=placar_violacoes,
         detalhes_bronze=detalhes_bronze, votos_bronze=votos_bronze_por_votacao,

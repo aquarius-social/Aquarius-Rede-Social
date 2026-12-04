@@ -1,0 +1,58 @@
+name: Reconciliação banco × fonte oficial
+
+# Conta cada área contra o ARQUIVO ANUAL oficial (bulk) e escreve o resultado no
+# resumo do run. Pega o que a coleta incremental não vê: teto de páginas que
+# trunca, e a lista /votacoes da Câmara que omite dias inteiros na própria fonte
+# (achado 2026-12-04). `reparar` = busca e grava as votações que faltam.
+# Roda aqui (e não no ambiente de dev) porque www.camara.leg.br e
+# www.senado.gov.br, de onde vêm as despesas, só são alcançáveis daqui.
+on:
+  workflow_dispatch:
+    inputs:
+      partes:
+        description: 'Partes (vírgula): proposicoes, votacoes, despesas, ceaps'
+        type: string
+        default: 'proposicoes,votacoes,despesas,ceaps'
+      anos:
+        description: 'Anos (array JSON).'
+        type: string
+        default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+      reparar:
+        description: 'Repor as votações da Câmara que faltam (busca o detalhe de cada uma).'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 9 1 * *'   # mensal, dia 1 — só confere (sem reparo)
+
+concurrency:
+  group: reconciliacao
+  cancel-in-progress: false
+
+jobs:
+  reconciliar:
+    name: Reconciliação ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos || '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]') }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+      - name: Reconciliar ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,despesas,ceaps' }}
+          AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
+        run: python run_reconciliar.py
