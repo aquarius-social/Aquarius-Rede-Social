@@ -156,13 +156,77 @@ def despesas_camara(raw, ano: int, tmp: str) -> list[str]:
             f"- arquivo inteiro (com lideranças): {n:,} linhas, R$ {soma:,.2f}"]
 
 
-def ceaps(raw, ano: int) -> list[str]:
-    from senado.despesas import _linhas_csv, _valor as valor_br, URL_MODELO, baixar_ceaps_urllib
-    linhas = _linhas_csv(baixar_ceaps_urllib(URL_MODELO.format(ano=ano), timeout=300))
+def _lookup_senadores(raw):
+    """nome normalizado → perfil, sobre TODOS os perfis com id do Senado no banco
+    (todas as legislaturas). A rodada diária só conhece o roster da legislatura
+    corrente, e a CEAPS identifica o senador por NOME — quem saiu antes ficava
+    sem perfil e suas despesas eram puladas em silêncio. Homônimo → None (§6.3)."""
+    from run_reresolver_autores_emendas import construir_lookup_parlamentar_nome
+    ids: list[str] = []
+    inicio = 0
+    while True:
+        lote = (raw.table("id_externo").select("profile_id").eq("sistema", "senado")
+                .range(inicio, inicio + 999).execute().data or [])
+        ids += [x["profile_id"] for x in lote]
+        if len(lote) < 1000:
+            break
+        inicio += 1000
+    perfis: list[dict] = []
+    unicos = sorted(set(ids))
+    for i in range(0, len(unicos), 200):
+        perfis += raw.table("profiles").select("id,nome").in_("id", unicos[i:i + 200]).execute().data or []
+    return construir_lookup_parlamentar_nome(perfis), len(perfis)
+
+
+def ceaps(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
+    from collections import defaultdict
+    from pipeline.camadas import RegistroBronze
+    from senado.despesas import (FONTE, URL_MODELO, _linhas_csv, _valor as valor_br,
+                                 baixar_ceaps_urllib, processar_ceaps_para_prata)
+    url = URL_MODELO.format(ano=ano)
+    linhas = _linhas_csv(baixar_ceaps_urllib(url, timeout=300))
     soma = sum(valor_br(r.get("VALOR_REEMBOLSADO")) or 0.0 for r in linhas)
     b = raw.rpc("reconciliacao_despesa", {"p_source": "senado.ceaps", "p_ano": ano}).execute().data[0]
-    return [_linha("CEAPS (linhas)", len(linhas), b["registros"]),
-            _linha_valor("CEAPS (R$ reembolsado)", soma, float(b["soma_liquido"]))]
+    out = [_linha("CEAPS (linhas)", len(linhas), b["registros"]),
+           _linha_valor("CEAPS (R$ reembolsado)", soma, float(b["soma_liquido"]))]
+
+    prata = processar_ceaps_para_prata([RegistroBronze.de(FONTE, url, r) for r in linhas])
+    rec_v = sum(valor_br(reg.payload.get("VALOR_REEMBOLSADO")) or 0.0 for reg, _ in prata.quarentena)
+    out.append(f"- recusadas no portão: {len(prata.quarentena):,} · R$ {rec_v:,.2f}")
+
+    lookup, n_perfis = _lookup_senadores(raw)
+    sem: dict[str, list] = defaultdict(lambda: [0, 0.0])
+    vistos: dict[tuple, dict] = {}
+    dup_ident = dup_dist = 0
+    dup_perda = 0.0
+    resolvidos = []
+    for d in prata.aprovados:
+        pid = lookup(d["senador_nome"])
+        if pid is None:
+            sem[d["senador_nome"]][0] += 1
+            sem[d["senador_nome"]][1] += d["valor_liquido"] or 0.0
+            continue
+        k = (pid, d["cod_documento"], d["parcela"])
+        if k in vistos:
+            a = vistos[k]
+            if all(a.get(c) == d.get(c) for c in ("mes", "valor_liquido", "fornecedor_cnpj_cpf", "data_documento")):
+                dup_ident += 1
+            else:
+                dup_dist += 1
+                dup_perda += a["valor_liquido"] or 0.0
+        vistos[k] = d
+        resolvidos.append(d)
+    out.append(f"- senadores sem perfil (universo: {n_perfis} perfis do Senado): {len(sem)} nomes · "
+               f"{sum(v[0] for v in sem.values()):,} linhas · R$ {sum(v[1] for v in sem.values()):,.2f}")
+    for nome, (n, v) in sorted(sem.items(), key=lambda x: -x[1][1])[:10]:
+        out.append(f"  - {nome}: {n:,} linhas · R$ {v:,.2f}")
+    out.append(f"- chave repetida (perfil, documento): {dup_ident:,} idênticas · {dup_dist:,} DISTINTAS "
+               f"(R$ {dup_perda:,.2f} que o upsert perde)")
+    if reparar and resolvidos:
+        from persistencia.repositorio import salvar_despesas_senado
+        n = salvar_despesas_senado(banco_sb, resolvidos, lookup)
+        out.append(f"- **reparo CEAPS:** {n:,} linhas regravadas com o universo completo de senadores")
+    return out
 
 
 # -----------------------------------------------------------------------------
@@ -202,7 +266,7 @@ def main() -> None:
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":
-                    saida += ceaps(raw, ano)
+                    saida += ceaps(raw, BancoSupabase(raw), ano, reparar)
             except Exception as e:  # noqa: BLE001 — uma parte não derruba as outras
                 saida.append(f"- ❌ {parte}: erro {type(e).__name__}: {e}")
             print("\n".join(saida[-4:]), flush=True)

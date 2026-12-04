@@ -3,7 +3,8 @@ name: Reconciliação banco × fonte oficial
 # Conta cada área contra o ARQUIVO ANUAL oficial (bulk) e escreve o resultado no
 # resumo do run. Pega o que a coleta incremental não vê: teto de páginas que
 # trunca, e a lista /votacoes da Câmara que omite dias inteiros na própria fonte
-# (achado 2026-12-04). `reparar` = busca e grava as votações que faltam.
+# (achado 2026-12-04). `reparar` = busca e grava as votações que faltam e regrava
+# a CEAPS com o universo completo de senadores (nome → perfil).
 # Roda aqui (e não no ambiente de dev) porque www.camara.leg.br e
 # www.senado.gov.br, de onde vêm as despesas, só são alcançáveis daqui.
 on:
@@ -18,7 +19,7 @@ on:
         type: string
         default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
       reparar:
-        description: 'Repor as votações da Câmara que faltam (busca o detalhe de cada uma).'
+        description: 'Repor votações da Câmara que faltam e regravar a CEAPS com todos os senadores do banco.'
         type: boolean
         default: false
   schedule:
