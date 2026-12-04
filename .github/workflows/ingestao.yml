@@ -115,7 +115,10 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
-          AQUARIUS_DESP_ANO=$(date -u +%Y) python run_despesas_arquivo.py
+          # Jan–mar: o ano anterior ainda recebe reembolsos — recarrega os dois.
+          for ANO in $(python -m pipeline.legislatura anos); do
+            AQUARIUS_DESP_ANO=$ANO python run_despesas_arquivo.py
+          done
 
       # Autoria das proposições do ano corrente (0041): Câmara = 1 arquivo;
       # Senado = só matérias novas (resumível).
@@ -125,9 +128,10 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
-          ANO=$(date -u +%Y)
-          AQUARIUS_AUTORIA_CASA=camara AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
-          AQUARIUS_AUTORIA_CASA=senado AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
+          for ANO in $(python -m pipeline.legislatura anos); do
+            AQUARIUS_AUTORIA_CASA=camara AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
+            AQUARIUS_AUTORIA_CASA=senado AQUARIUS_AUTORIA_ANO=$ANO python run_autorias.py
+          done
 
       # Comissões (legislatura atual) e lideranças: só na rodada COMPLETA semanal.
       - name: Comissões e lideranças (semanal)
@@ -135,7 +139,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          AQUARIUS_ORGAOS_LEGISLATURAS: '57'
+          AQUARIUS_ORGAOS_LEGISLATURAS: 'vigente'
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
           python run_orgaos.py

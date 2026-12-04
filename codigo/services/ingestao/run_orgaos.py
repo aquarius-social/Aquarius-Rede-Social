@@ -1,7 +1,7 @@
 """Carga de COMISSÕES de cada parlamentar e LIDERANÇAS (migration 0042).
 
     AQUARIUS_ORGAOS_PARTES=camara,senado,liderancas   (padrão: as três)
-    AQUARIUS_ORGAOS_LEGISLATURAS=55,56,57             (Câmara; padrão: 55–57)
+    AQUARIUS_ORGAOS_LEGISLATURAS=55,56,57             (Câmara; padrão: 55–57; `vigente` = a da data)
 
 Câmara: `orgaosDeputados-L{leg}.csv` (1 download por legislatura). Senado:
 `/senador/{codigo}/comissoes` para cada senador com id_externo. Lideranças:
@@ -104,7 +104,13 @@ def main() -> None:
     from supabase import create_client
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     partes = [p.strip() for p in os.environ.get("AQUARIUS_ORGAOS_PARTES", "camara,senado,liderancas").split(",") if p.strip()]
-    legs = [int(x) for x in os.environ.get("AQUARIUS_ORGAOS_LEGISLATURAS", "55,56,57").split(",") if x.strip()]
+    legs_env = os.environ.get("AQUARIUS_ORGAOS_LEGISLATURAS", "55,56,57")
+    if legs_env.strip() == "vigente":
+        from datetime import datetime, timezone
+        from pipeline.legislatura import legislatura_vigente
+        legs = [legislatura_vigente(datetime.now(timezone.utc).date())]
+    else:
+        legs = [int(x) for x in legs_env.split(",") if x.strip()]
     print(f"=== ÓRGÃOS/LIDERANÇAS: {partes} ===", flush=True)
     for parte in partes:
         try:

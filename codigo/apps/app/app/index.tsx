@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, type ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { contagens, type Contagens } from '../lib/dados';
+import { legislaturaVigente } from '../lib/formato';
 import { raio, fonte, type Tema } from '../lib/tema';
 import { useTemaEstilos } from '../lib/theme';
 import { Icon, BottomNav } from '../components/base';
@@ -50,7 +51,7 @@ export default function Explorar() {
       <AqHeader variant="home" />
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}>
-        <Text style={st.eyebrow}>57ª LEGISLATURA · {dataHoje}</Text>
+        <Text style={st.eyebrow}>{legislaturaVigente(hoje)}ª LEGISLATURA · {dataHoje}</Text>
         <Text style={st.h1}>Explore o Congresso.</Text>
 
         <View style={st.grid}>

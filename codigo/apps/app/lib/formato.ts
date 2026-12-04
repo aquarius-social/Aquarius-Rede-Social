@@ -47,3 +47,10 @@ export function frescor(syncedAt: string | null | undefined): string {
   if (isNaN(d.getTime())) return 'frescor não informado';
   return `sincronizado em ${d.toLocaleDateString('pt-BR')}`;
 }
+
+/** Legislatura em exercício na data (posse em 1º/fev; 55ª começou em 2015).
+ * Mesma regra de `services/ingestao/pipeline/legislatura.py`. */
+export function legislaturaVigente(d: Date): number {
+  const anoEfetivo = d.getMonth() >= 1 ? d.getFullYear() : d.getFullYear() - 1;
+  return 55 + Math.floor((anoEfetivo - 2015) / 4);
+}
