@@ -209,6 +209,17 @@ class TestPortaoVotacao(unittest.TestCase):
         _, v = r.quarentena[0]
         self.assertEqual(v.dimensao, "precisao")
 
+    def test_total_com_quem_presidiu_passa(self):
+        """O total do plenário inclui o presidente (Artigo 17): soma+1 é coerente."""
+        p = _votacao_fonte(descricao="Aprovado. Sim: 440; não: 15; total: 456.")
+        r = processar_votacoes_para_prata([_bronze("camara.votacoes", p)])
+        self.assertEqual(len(r.aprovados), 1)
+
+    def test_total_com_dois_a_mais_recusa(self):
+        p = _votacao_fonte(descricao="Aprovado. Sim: 440; não: 15; total: 457.")
+        r = processar_votacoes_para_prata([_bronze("camara.votacoes", p)])
+        self.assertEqual(r.aprovados, [])
+
     def test_placar_coerente_passa(self):
         """Contraparte: total que fecha com a soma passa o portão."""
         p = _votacao_fonte(descricao="Aprovado. Sim: 282; não: 88; total: 370.")
@@ -514,6 +525,32 @@ class TestExtrairPlacar(unittest.TestCase):
     def test_descricao_vazia(self):
         self.assertIsNone(extrair_placar(None))
         self.assertIsNone(extrair_placar(""))
+
+    # Achados 2026-12-04 (arquivos votacoes-2018…2025): texto digitado à mão.
+    def test_virgula_como_separador(self):
+        p = extrair_placar("Resultado Final: Sim, 20; Não, 40; Abstenção: 0; "
+                           "Obstrução: 0. Total de Votantes: 60.")
+        self.assertEqual((p["sim"], p["nao"], p["total_declarado"]), (20, 40, 60))
+
+    def test_abstencao_abreviada_ou_com_erro_de_digitacao(self):
+        for rot in ("abst", "abstensão", "abtenção", "abstenções"):
+            p = extrair_placar(f"Mantido o texto. Sim: 234; não: 48; {rot}: 2; total: 284")
+            self.assertEqual(p["abstencao"], 2, rot)
+
+    def test_numero_antes_do_rotulo_tem_precedencia_sobre_virgula(self):
+        p = extrair_placar("Rejeitado o Requerimento, 10 votos não, 1 voto sim, "
+                           "total de votantes: 11.")
+        self.assertEqual((p["sim"], p["nao"]), (1, 10))
+
+    def test_obstrucoes_entre_aspas_sem_votos(self):
+        p = extrair_placar('Resultado: 1 voto "Sim", 33 votos "Não", 4 "Obstruções". '
+                           'Total: 38 votos.')
+        self.assertEqual(p["obstrucao"], 4)
+
+    def test_rotulo_desconhecido_nao_vira_posicao(self):
+        """Recusa: 'Sm' (erro de digitação sem padrão) não é lido como sim."""
+        p = extrair_placar("Rejeitado o Requerimento. Sm: 144; não: 268; total: 413.")
+        self.assertIsNone(p["sim"])
 
 
 # =============================================================================
