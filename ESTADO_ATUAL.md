@@ -24,10 +24,18 @@ cortados no fim da fatia (abr 364/652, jun 27/429), e dez/2025 zerado.
 - Ação: re-backfill das proposições Câmara 2018–2026; depois autorias/detalhe/tramitações
   das que entrarem.
 
-**Votações Câmara:** banco 1–4% abaixo do arquivo anual, espalhado por todos os meses
-(ex.: 2021 9.644/9.998). Não é truncamento nem quarentena. Investigar (provável diferença
-lista-da-API × arquivo bulk). **Despesas Câmara e CEAPS não conferidas**: o proxy deste
-ambiente bloqueia `www.camara.leg.br` e `www.senado.gov.br`; conferir pela Action.
+**Resultado do re-backfill (PR #38):** ~5.900 proposições repostas. 2023–2026 batem com a
+fonte (2025 PL 6.535/6.543, PDL 1.147/1.147). Resíduo de 8–97 PLs/ano em 2018–2022 (<2%),
+que o re-backfill não mudou — outra causa, a investigar.
+
+**Votações Câmara — causa achada:** a LISTA `/votacoes?dataInicio=…` da Câmara omite
+DIAS INTEIROS na própria fonte (28/04/2021: lista devolve 0, arquivo anual tem 197, e o
+detalhe `/votacoes/{id}` de cada uma responde). Recoletar pela lista não repõe. Correção:
+`rodada_votacoes_por_ids` (parte dos ids do arquivo bulk) + `run_reconciliar.py` +
+workflow `reconciliacao.yml` (confere proposições, votações, despesas Câmara e CEAPS por
+ano; `reparar` repõe votações; mensal no dia 1, só conferência). Migration `0045`:
+`reconciliacao_despesa(source, ano)` (só service_role). Roda na Action porque
+`www.camara.leg.br`/`www.senado.gov.br` são bloqueados no ambiente de dev.
 
 **Buraco de escrita (0044) — exposição:** só 10 views eram auto-atualizáveis, sobre 7
 tabelas: `proposicao, tramitacao, evento, emenda, orgao_membro, lideranca, profiles`.
