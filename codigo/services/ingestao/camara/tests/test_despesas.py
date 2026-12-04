@@ -77,12 +77,47 @@ class TestQueryDespesa(unittest.TestCase):
 
 
 class TestTransformacaoDespesa(unittest.TestCase):
-    def test_shape_e_cod_zero_vira_none(self):
-        p = transformar_despesa(_despesa(cod=0), "204379")
+    def test_shape(self):
+        p = transformar_despesa(_despesa(cod=123), "204379")
         self.assertEqual(p["deputado_id_fonte"], "204379")
         self.assertEqual(p["ano"], 2025)
-        self.assertIsNone(p["cod_documento"])   # 0 = sem documento → None
+        self.assertEqual(p["cod_documento"], 123)
         self.assertEqual(p["valor_liquido"], 2000.0)
+
+
+class TestCodigoSintetico(unittest.TestCase):
+    """codDocumento 0 = muitas linhas distintas (SIGEPA, ramal, Correios), achado
+    na reconciliação 2026-12-04. Nunca None: None colapsava no lote e duplicava
+    entre coletas."""
+
+    def _linha(self, num, liq=-8.58, doc=8.58):
+        d = _despesa(cod=0, doc=doc, glosa=0, liq=liq)
+        d["numDocumento"] = num
+        return d
+
+    def test_cod_zero_vira_negativo_nunca_none(self):
+        p = transformar_despesa(self._linha("6482243"), "178929")
+        self.assertIsNotNone(p["cod_documento"])
+        self.assertLess(p["cod_documento"], 0)
+        self.assertLess(abs(p["cod_documento"]), 2**63)    # cabe no bigint
+
+    def test_estavel_entre_coletas(self):   # mesma linha → mesmo código → upsert, não cópia
+        a = transformar_despesa(self._linha("6482243"), "178929")["cod_documento"]
+        b = transformar_despesa(self._linha("6482243"), "178929")["cod_documento"]
+        self.assertEqual(a, b)
+
+    def test_linhas_distintas_nao_colapsam(self):
+        codigos = {transformar_despesa(self._linha(str(n)), "178929")["cod_documento"]
+                   for n in range(6482243, 6482243 + 82)}
+        self.assertEqual(len(codigos), 82)
+
+    def test_passagem_e_estorno_sao_linhas_diferentes(self):
+        ida = transformar_despesa(self._linha("1272154934368", 2008.01, 2008.01), "1")
+        volta = transformar_despesa(self._linha("1272154934368", -2008.01, -2008.01), "1")
+        self.assertNotEqual(ida["cod_documento"], volta["cod_documento"])
+
+    def test_codigo_real_da_fonte_e_preservado(self):
+        self.assertEqual(transformar_despesa(_despesa(cod=7001), "1")["cod_documento"], 7001)
 
 
 class TestIdentidadeValor(unittest.TestCase):

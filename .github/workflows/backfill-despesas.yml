@@ -1,0 +1,68 @@
+name: Backfill de despesas da Câmara (CEAP)
+
+# Recoleta SÓ as despesas da Câmara, ano a ano. Criado na reconciliação de
+# 2026-12-04: codDocumento=0 (passagens SIGEPA, ramal, Correios) virava NULL —
+# colapsava no lote (faltavam ~11% das linhas) e duplicava a cada coleta diária
+# (2026: até 9 cópias). Com o código sintético (camara/despesas.py), esta
+# recoleta grava as linhas certas. As linhas antigas com cod_documento NULL
+# ficam obsoletas e saem numa migration de limpeza DEPOIS deste backfill.
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: 'Anos (array JSON).'
+        type: string
+        default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+
+concurrency:
+  group: backfill-despesas
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Despesas Câmara ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2   # Câmara rate-limita por IP de runner sob volume
+      matrix:
+        ano: ${{ fromJSON(github.event.inputs.anos) }}
+    defaults:
+      run:
+        working-directory: codigo/services/ingestao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependências de runtime
+        run: pip install -r requirements.txt
+
+      - name: Despesas ${{ matrix.ano }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
+          AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
+          AQUARIUS_DESPESAS: '1'
+          AQUARIUS_PROPOSICOES: '0'
+          AQUARIUS_VOTACOES: '0'
+          AQUARIUS_SENADO: '0'
+          AQUARIUS_CEAPS: '0'
+          AQUARIUS_DISCURSOS: '0'
+          AQUARIUS_EVENTOS: '0'
+          AQUARIUS_TRAMITACOES: '0'
+          AQUARIUS_BRONZE: '0'
+          AQUARIUS_ENRIQUECER: '0'
+          AQUARIUS_HISTORICO: '0'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
+            echo "::error::Secrets do Supabase ausentes."
+            exit 1
+          fi
+          python run_backfill.py | tee saida.log
+          if grep -q "ERRO no ano" saida.log; then exit 1; fi
+          if grep -q "despesas=0 " saida.log; then
+            echo "::error::Nenhuma despesa gravada em ${{ matrix.ano }}"; exit 1
+          fi

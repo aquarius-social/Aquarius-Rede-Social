@@ -11,13 +11,21 @@ aplica e quarentena quem viola. "Verificação que sempre passa é indistinguív
 de verificação desligada": o teste tem um caso que aceita e um que recusa.
 
 VOLUME (§8): a CEAP é volumosa (milhares de linhas por parlamentar por ano). O
-coletor é POR parlamentar e POR ano; o orquestrador decide a janela. `cod_documento`
-= 0 na fonte significa "sem documento" e é gravado como None (não colide na
-unicidade).
+coletor é POR parlamentar e POR ano; o orquestrador decide a janela.
+
+`cod_documento` = 0 na fonte NÃO é "uma despesa sem documento": são MUITAS linhas
+distintas — passagens aéreas SIGEPA (com estornos), ramal telefônico, Correios —
+cada uma com seu `numDocumento`. Até 2026-12-04 virava None, e isso quebrava nos
+dois sentidos: o dedup do lote (chave perfil+doc+parcela) colapsava todas numa só
+(2018: −34 mil linhas) e, como NULL nunca colide no índice único, cada coleta diária
+acrescentava mais uma cópia (2026: até 9 cópias da mesma passagem). Agora recebe um
+código SINTÉTICO NEGATIVO, estável, derivado do conteúdo (`codigo_sintetico`):
+negativo nunca colide com código real da fonte, e a mesma linha gera sempre o mesmo.
 """
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -111,15 +119,30 @@ def _num(v: Any) -> float | None:
         return None
 
 
+def codigo_sintetico(payload: dict, deputado_id_fonte: str) -> int:
+    """Código estável e NEGATIVO para linha que a fonte publica com codDocumento 0.
+
+    Entra tudo que distingue as linhas observadas na fonte viva: número do
+    documento, tipo, competência e o valor COM SINAL (passagem e seu estorno têm o
+    mesmo número e valores opostos). 60 bits cabem no bigint; negativo nunca
+    colide com código real (sempre positivo).
+    """
+    chave = "|".join(str(payload.get(k)) for k in (
+        "numDocumento", "tipoDespesa", "ano", "mes", "valorDocumento",
+        "valorLiquido", "cnpjCpfFornecedor", "parcela"))
+    h = hashlib.sha256(f"{deputado_id_fonte}|{chave}".encode()).hexdigest()
+    return -(int(h[:15], 16) + 1)
+
+
 def transformar_despesa(payload: dict, deputado_id_fonte: str) -> dict:
-    cod = _int(payload.get("codDocumento"))
+    cod = _int(payload.get("codDocumento")) or codigo_sintetico(payload, deputado_id_fonte)
     return {
         "deputado_id_fonte": str(deputado_id_fonte),
         "ano": _int(payload.get("ano")),
         "mes": _int(payload.get("mes")),
         "tipo_despesa": payload.get("tipoDespesa"),
         "tipo_documento": payload.get("tipoDocumento"),
-        "cod_documento": cod or None,   # 0 = sem documento → None
+        "cod_documento": cod,   # 0 na fonte → sintético negativo (ver topo)
         "cod_lote": _int(payload.get("codLote")),
         "num_documento": payload.get("numDocumento"),
         "num_ressarcimento": payload.get("numRessarcimento"),
