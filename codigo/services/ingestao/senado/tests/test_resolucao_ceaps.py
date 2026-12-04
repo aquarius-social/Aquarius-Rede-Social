@@ -38,6 +38,13 @@ class TestExato(unittest.TestCase):
         self.assertIsNone(R("PEDRO CHAVES", 2022, 6))
 
 
+class TestVigencia(unittest.TestCase):
+    def test_intervalo_vazio_nao_quebra_nem_cobre(self):
+        r = ResolvedorCeaps(PERFIS, MANDATOS + [{"profile_id": "PC_MS", "vigencia": "empty"}])
+        self.assertEqual(r("PEDRO CHAVES", 2025, 8), "PC_GO")
+        self.assertIsNone(r("PEDRO CHAVES", 2022, 6))
+
+
 class TestParcial(unittest.TestCase):
     def test_nome_curto_dentro_do_civil_com_mandato(self):
         self.assertEqual(R("WEVERTON ROCHA", 2024, 3), "WEV")
