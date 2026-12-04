@@ -200,25 +200,29 @@ class TestPortaoVotacao(unittest.TestCase):
         _, v = r.quarentena[0]
         self.assertEqual(v.dimensao, "completude")
 
-    def test_placar_incoerente_vai_para_quarentena(self):
-        """Identidade aritmética §5.2: as posições declaradas somam o total. Se
-        o texto traz um total que não fecha com a soma, é erro de dado."""
+    def test_placar_incoerente_descarta_so_o_placar(self):
+        """Identidade aritmética §5.2: total que não fecha com a soma é erro do
+        TEXTO. A votação passa (os nominais são o registro); o placar vira None
+        com o motivo registrado — nunca o número errado."""
         p = _votacao_fonte(descricao="Aprovado. Sim: 300; não: 88; total: 370.")
         r = processar_votacoes_para_prata([_bronze("camara.votacoes", p)])
-        self.assertEqual(r.aprovados, [])
-        _, v = r.quarentena[0]
-        self.assertEqual(v.dimensao, "precisao")
+        self.assertEqual(len(r.aprovados), 1)
+        v = r.aprovados[0]
+        self.assertEqual((v["sim"], v["nao"], v["total_declarado"]), (None, None, None))
+        self.assertIn("placar incoerente", v["placar_descartado"])
 
-    def test_total_com_quem_presidiu_passa(self):
+    def test_total_com_quem_presidiu_mantem_placar(self):
         """O total do plenário inclui o presidente (Artigo 17): soma+1 é coerente."""
         p = _votacao_fonte(descricao="Aprovado. Sim: 440; não: 15; total: 456.")
         r = processar_votacoes_para_prata([_bronze("camara.votacoes", p)])
-        self.assertEqual(len(r.aprovados), 1)
+        self.assertEqual(r.aprovados[0]["sim"], 440)
+        self.assertIsNone(r.aprovados[0]["placar_descartado"])
 
-    def test_total_com_dois_a_mais_recusa(self):
+    def test_total_com_dois_a_mais_descarta_placar(self):
         p = _votacao_fonte(descricao="Aprovado. Sim: 440; não: 15; total: 457.")
         r = processar_votacoes_para_prata([_bronze("camara.votacoes", p)])
-        self.assertEqual(r.aprovados, [])
+        self.assertIsNone(r.aprovados[0]["sim"])
+        self.assertIsNotNone(r.aprovados[0]["placar_descartado"])
 
     def test_placar_coerente_passa(self):
         """Contraparte: total que fecha com a soma passa o portão."""

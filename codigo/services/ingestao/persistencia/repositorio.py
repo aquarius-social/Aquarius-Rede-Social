@@ -902,6 +902,8 @@ def salvar_votacoes(
             "sim": v.get("sim"),
             "nao": v.get("nao"),
             "abstencao": v.get("abstencao"),
+            # Motivo do descarte do placar declarado (0048); None = placar ok.
+            "placar_descartado": v.get("placar_descartado"),
             # secreta é not null default false; None (não declarada) = não secreta.
             "secreta": bool(v.get("secreta")),
             "nominal": v.get("nominal"),
