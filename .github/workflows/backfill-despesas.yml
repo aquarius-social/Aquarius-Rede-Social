@@ -1,11 +1,11 @@
-name: Backfill de despesas da Câmara (CEAP)
+name: Backfill de despesas da Câmara (CEAP) — arquivo anual
 
-# Recoleta SÓ as despesas da Câmara, ano a ano. Criado na reconciliação de
-# 2026-12-04: codDocumento=0 (passagens SIGEPA, ramal, Correios) virava NULL —
-# colapsava no lote (faltavam ~11% das linhas) e duplicava a cada coleta diária
-# (2026: até 9 cópias). Com o código sintético (camara/despesas.py), esta
-# recoleta grava as linhas certas. As linhas antigas com cod_documento NULL
-# ficam obsoletas e saem numa migration de limpeza DEPOIS deste backfill.
+# Carrega as despesas da Câmara do ARQUIVO ANUAL oficial (Ano-{ano}.csv.zip), que
+# é a fonte de verdade desde 2026-12-04: a API /deputados/{id}/despesas passou a
+# publicar a maioria das linhas com líquido de sinal invertido, esconde janeiro do
+# ano de troca sob a legislatura anterior e usava ~10 mil requisições por ano.
+# `podar` = apaga do banco as linhas do ano que não estão no arquivo (obsoletas).
+# Sem ele, só relata quantas/quanto (ensaio). Ver run_despesas_arquivo.py.
 on:
   workflow_dispatch:
     inputs:
@@ -13,19 +13,23 @@ on:
         description: 'Anos (array JSON).'
         type: string
         default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+      podar:
+        description: 'Apagar as linhas obsoletas (fora do arquivo). Desligado = ensaio.'
+        type: boolean
+        default: false
 
 concurrency:
   group: backfill-despesas
   cancel-in-progress: false
 
 jobs:
-  backfill:
+  carga:
     name: Despesas Câmara ${{ matrix.ano }}
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2   # Câmara rate-limita por IP de runner sob volume
+      max-parallel: 3
       matrix:
         ano: ${{ fromJSON(github.event.inputs.anos) }}
     defaults:
@@ -38,31 +42,10 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependências de runtime
         run: pip install -r requirements.txt
-
       - name: Despesas ${{ matrix.ano }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          AQUARIUS_BACKFILL_INICIO: ${{ matrix.ano }}
-          AQUARIUS_BACKFILL_FIM: ${{ matrix.ano }}
-          AQUARIUS_DESPESAS: '1'
-          AQUARIUS_PROPOSICOES: '0'
-          AQUARIUS_VOTACOES: '0'
-          AQUARIUS_SENADO: '0'
-          AQUARIUS_CEAPS: '0'
-          AQUARIUS_DISCURSOS: '0'
-          AQUARIUS_EVENTOS: '0'
-          AQUARIUS_TRAMITACOES: '0'
-          AQUARIUS_BRONZE: '0'
-          AQUARIUS_ENRIQUECER: '0'
-          AQUARIUS_HISTORICO: '0'
-        run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
-            echo "::error::Secrets do Supabase ausentes."
-            exit 1
-          fi
-          python run_backfill.py | tee saida.log
-          if grep -q "ERRO no ano" saida.log; then exit 1; fi
-          if grep -q "despesas=0 " saida.log; then
-            echo "::error::Nenhuma despesa gravada em ${{ matrix.ano }}"; exit 1
-          fi
+          AQUARIUS_DESP_ANO: ${{ matrix.ano }}
+          AQUARIUS_DESP_PODAR: ${{ github.event.inputs.podar == 'true' && '1' || '0' }}
+        run: python run_despesas_arquivo.py
