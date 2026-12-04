@@ -42,6 +42,7 @@ from pipeline.camadas import (
     portao_bronze_prata,
 )
 from pipeline.coletor import (
+    exigir_paginacao_completa,
     ClienteHttp,
     ErroFalha,
     ErroInstabilidade,
@@ -97,6 +98,7 @@ def coletar_bronze_deputados(
         if proximo is None:
             break
         pagina += 1
+    exigir_paginacao_completa(proximo, url, limite_paginas)
     return bronze
 
 

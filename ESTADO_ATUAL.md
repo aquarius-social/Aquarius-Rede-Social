@@ -5,9 +5,39 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-03.
+Atualização: 2026-12-04.
 
-## 🟢 Atualização 2026-12-03 — prevalece sobre tudo abaixo
+## 🔴 Reconciliação de contagens 2026-12-04 — prevalece sobre tudo abaixo
+
+Conferência banco × fonte oficial, 2018–2026, depois de fechar o buraco de escrita (0044).
+
+**Achado principal (bug nosso, não ataque):** proposições da Câmara faltando, cada vez
+mais a partir de 2023. PLs: 2023 4.788/5.487, 2024 3.754/4.444, **2025 3.321/6.543**,
+2026 4.920/5.547. PDLs: 2025 485/1.147. Causa: `/proposicoes` devolvia TODOS os tipos
+(21.363 numa fatia de 60 dias), o teto era 100 páginas × 100 e o laço **truncava em
+silêncio**. Padrão: meses inteiros batendo exatamente (fev/mar/jul de 2025), outros
+cortados no fim da fatia (abr 364/652, jun 27/429), e dez/2025 zerado.
+- Correção: `siglaTipo=MPV,PDL,PEC,PL,PLP` vai na própria requisição (a fatia cai para
+  ~1.400 itens). E `exigir_paginacao_completa` em **todos** os 11 coletores paginados:
+  teto atingido com página seguinte pendente → `ErroPaginacaoTruncada` (subclasse de
+  `ErroFalha`), nunca truncar. 407 testes OK (+10).
+- Ação: re-backfill das proposições Câmara 2018–2026; depois autorias/detalhe/tramitações
+  das que entrarem.
+
+**Votações Câmara:** banco 1–4% abaixo do arquivo anual, espalhado por todos os meses
+(ex.: 2021 9.644/9.998). Não é truncamento nem quarentena. Investigar (provável diferença
+lista-da-API × arquivo bulk). **Despesas Câmara e CEAPS não conferidas**: o proxy deste
+ambiente bloqueia `www.camara.leg.br` e `www.senado.gov.br`; conferir pela Action.
+
+**Buraco de escrita (0044) — exposição:** só 10 views eram auto-atualizáveis, sobre 7
+tabelas: `proposicao, tramitacao, evento, emenda, orgao_membro, lideranca, profiles`.
+Votação, voto, despesa, presença, discurso **nunca** estiveram graváveis. Nas 7 expostas:
+nenhuma linha com `source` desconhecido nem `synced_at` nulo → nenhum sinal de INSERT
+plantado. UPDATE de valor não deixa rastro (sem `audit_log`); a recoleta por upsert
+sobrescreve — proposições (agora), emendas/eventos/órgãos/lideranças já recolhidos
+em 12-02/03. Falta recolher matérias e tramitações do Senado para cobrir 100%.
+
+## 🟢 Atualização 2026-12-03
 
 ### Onde estamos
 - **App e admin no ar** (Vercel, vínculo Git refeito para `aquarius-social`; deploy automático a
