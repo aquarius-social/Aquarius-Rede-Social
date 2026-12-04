@@ -24,6 +24,8 @@ from env_local import carregar_env
 
 UA = {"User-Agent": "AquariusIngest/1.0", "Accept": "*/*"}
 LIMITE_PODA = 0.20
+_CAMPOS_COMPARAR = ("ano", "mes", "valor_documento", "valor_glosa", "valor_liquido",
+                    "fornecedor_cnpj_cpf", "num_documento", "data_documento", "tipo_despesa")
 
 
 def _baixar(url: str, tentativas: int = 4) -> bytes:
@@ -88,6 +90,11 @@ def main() -> None:
 
     lookup = lookup_id_externo(banco)
     chaves: set[tuple] = set()
+    primeira: dict[tuple, dict] = {}
+    dup: dict[str, int] = defaultdict(int)
+    dup_soma: dict[str, float] = defaultdict(float)
+    dup_ex: list[dict] = []
+    neg_arquivo = 0
     perfis_no_arquivo: set[str] = set()
     salvas = recusadas = sem_perfil = 0
     soma = 0.0
@@ -103,8 +110,23 @@ def main() -> None:
         for _, v in prata.quarentena:
             motivos[v.dimensao] += 1
         for d in prata.aprovados:
-            chaves.add((perfil, d["cod_documento"], d["parcela"]))
+            k = (perfil, d["cod_documento"], d["parcela"])
+            if k in primeira:
+                # Mesma chave de upsert duas vezes no arquivo: o gravador fica com
+                # a ÚLTIMA. Idêntica = cópia inofensiva; distinta = dinheiro some.
+                a = primeira[k]
+                ident = all(a.get(c) == d.get(c) for c in _CAMPOS_COMPARAR)
+                dup["identicas" if ident else "distintas"] += 1
+                # O upsert mantém a última: perde-se o valor da anterior.
+                dup_soma["identicas" if ident else "distintas"] += a["valor_liquido"] or 0.0
+                if not ident and len(dup_ex) < 5:
+                    dup_ex.append({c: (a.get(c), d.get(c)) for c in _CAMPOS_COMPARAR
+                                   if a.get(c) != d.get(c)})
+            primeira[k] = d
+            chaves.add(k)
             soma += d["valor_liquido"] or 0.0
+            if (d["valor_liquido"] or 0) < 0:
+                neg_arquivo += 1
         salvas += salvar_despesas(banco, prata.aprovados, lookup)
         if i % 100 == 0:
             print(f"  {i}/{len(por_dep)} deputados · {salvas:,} gravadas", flush=True)
@@ -113,12 +135,27 @@ def main() -> None:
               f"- arquivo: {n_arquivo:,} linhas de deputados · {liderancas:,} de lideranças (fora)",
               f"- gravadas (upsert): {salvas:,} · soma líquida R$ {soma:,.2f}",
               f"- recusadas no portão: {recusadas:,} {dict(motivos) or ''}",
-              f"- sem perfil no banco (deputado não ingerido): {sem_perfil:,}"]
+              f"- sem perfil no banco (deputado não ingerido): {sem_perfil:,}",
+              f"- chave repetida no arquivo: {dup['identicas']:,} idênticas · "
+              f"{dup['distintas']:,} DISTINTAS (R$ {dup_soma['distintas']:,.2f} que o upsert perde)",
+              f"- linhas negativas no próprio arquivo (aprovadas): {neg_arquivo:,}"]
+    for e in dup_ex:
+        resumo.append(f"  - ex. distinta: {e}")
 
     banco_linhas = _linhas_do_banco(raw, ano, sorted(perfis_no_arquivo))
     obsoletas = [r for r in banco_linhas
                  if (r["perfil_id"], r["cod_documento"], r["parcela"]) not in chaves]
     soma_obs = sum(float(r["valor_liquido"] or 0) for r in obsoletas)
+    # Linhas do ano de deputados AUSENTES do arquivo (a poda não as vê).
+    tot = (raw.rpc("reconciliacao_despesa", {"p_source": "camara.despesas", "p_ano": ano})
+           .execute().data or [{}])[0]
+    fora_n = int(tot.get("registros") or 0) - len(banco_linhas)
+    fora_v = float(tot.get("soma_liquido") or 0) - sum(float(r["valor_liquido"] or 0) for r in banco_linhas)
+    resumo.append(f"- banco: deputados FORA do arquivo: {fora_n:,} linhas · R$ {fora_v:,.2f} (não podadas)")
+    neg_mantidas = [r for r in banco_linhas if (r["valor_liquido"] or 0) < 0
+                    and (r["perfil_id"], r["cod_documento"], r["parcela"]) in chaves]
+    resumo.append(f"- banco: negativas com chave do arquivo (ficam após a poda): {len(neg_mantidas):,} · "
+                  f"R$ {sum(float(r['valor_liquido']) for r in neg_mantidas):,.2f}")
     frac = len(obsoletas) / max(1, len(banco_linhas))
     resumo.append(f"- obsoletas no banco (fora do arquivo): {len(obsoletas):,} "
                   f"({frac:.1%} do ano) · R$ {soma_obs:,.2f}")
