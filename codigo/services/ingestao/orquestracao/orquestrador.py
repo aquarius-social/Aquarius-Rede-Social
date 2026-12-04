@@ -77,6 +77,7 @@ from persistencia.repositorio import (
 )
 from pipeline.coletor import ClienteHttp, JanelaMovel, PoliticaRetry
 from pipeline.legislatura import legislatura_vigente
+from senado.resolucao_ceaps import carregar_resolvedor as carregar_resolvedor_ceaps
 from resolucao.normalizacao import normalizar
 from senado.coletivos import (
     FONTE_BLOCOS_SENADO, FONTE_COMISSOES_SENADO,
@@ -410,6 +411,13 @@ def ingerir(
     despesas_senado_salvas = 0
     if (coletar_senado and coletar_despesas_senado and baixar_ceaps is not None
             and anos_ceaps and lookup_senador_nome is not None):
+        # Nome varia entre fontes e há homônimos: resolve contra TODOS os
+        # senadores do banco, na data do fato (senado/resolucao_ceaps).
+        try:
+            resolver_ceaps = carregar_resolvedor_ceaps(banco)
+        except Exception as e:  # noqa: BLE001 — sem ele, cai no mapa simples
+            print(f"  [resolvedor CEAPS indisponível: {e}]")
+            resolver_ceaps = None
         for ano in anos_ceaps:
             rce = rodada_ceaps(
                 baixar_ceaps, ano, canario_validado=canario_validado,
@@ -417,7 +425,8 @@ def ingerir(
             bronze_salvo += _sb(banco, rce.bronze, chave_id="COD_DOCUMENTO")
             if rce.estado in _PROCESSAVEL and rce.prata is not None:
                 despesas_senado_salvas += salvar_despesas_senado(
-                    banco, rce.prata.aprovados, lookup_senador_nome)
+                    banco, rce.prata.aprovados, lookup_senador_nome,
+                    resolver_por_data=resolver_ceaps)
 
     # -- 2b. Histórico de mandatos → vinculo_temporal (§12 D4, §4) -----------
     # Camada temporal dos deputados; precisa do lookup (passo 2). Uma rodada por
