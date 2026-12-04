@@ -165,7 +165,12 @@ def _identidade_valor(registro: dict) -> Violacao | None:
     liq = registro.get("valor_liquido")
     if doc is None or glosa is None or liq is None:
         return None
-    if round(doc - glosa, 2) != round(liq, 2):
+    esperado = round(doc - glosa, 2)
+    # Débito interno (ramal, Correios): a fonte publica documento POSITIVO e
+    # líquido NEGATIVO de mesmo módulo (ex.: 8,58 → −8,58). É cobrança legítima
+    # contra a cota, não erro — recusar sumia com ~15 linhas por deputado-ano
+    # (achado 2026-12-04). O MÓDULO continua tendo de bater.
+    if round(liq, 2) not in (esperado, -esperado):
         return Violacao(
             "precisao",
             f"identidade violada: documento {doc} - glosa {glosa} ≠ líquido {liq}")

@@ -132,6 +132,17 @@ class TestIdentidadeValor(unittest.TestCase):
         self.assertEqual(r.aprovados, [])
         self.assertEqual(r.quarentena[0][1].dimensao, "precisao")
 
+    def test_debito_interno_sinal_invertido_passa(self):
+        # ramal: documento 8,58, líquido −8,58 (fonte viva, deputado 178929, 2018)
+        r = processar_despesas_para_prata(
+            [_bronze(_despesa(doc=8.58, glosa=0, liq=-8.58, cod=0))], "178929")
+        self.assertEqual(len(r.aprovados), 1)
+
+    def test_sinal_invertido_com_modulo_errado_recusa(self):
+        r = processar_despesas_para_prata(
+            [_bronze(_despesa(doc=8.58, glosa=0, liq=-9.00, cod=0))], "178929")
+        self.assertEqual(r.aprovados, [])
+
     def test_estorno_negativo_coerente_passa(self):
         """Achado da fonte viva: estorno (valor negativo) é legítimo e satisfaz
         a identidade — deve PASSAR, não ir à quarentena. Recusar por sinal
