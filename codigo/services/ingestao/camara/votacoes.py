@@ -314,7 +314,25 @@ def _proximo_link(corpo: Any) -> str | None:
 # -----------------------------------------------------------------------------
 
 def transformar_votacao(payload: dict) -> dict:
-    """Normaliza uma votação para o shape da camada prata."""
+    """Normaliza uma votação para o shape da camada prata.
+
+    Placar declarado incoerente (identidade §5.2 falha) NÃO derruba a votação
+    (decisão do usuário, 2026-12-04): o texto é resumo digitado à mão ("Sm: 144",
+    "nâo", total que não fecha), enquanto a votação e seus votos nominais são o
+    registro de fato. Descarta-se SÓ o placar (None em todos os campos — nunca o
+    número errado) e o motivo vai em `placar_descartado`, persistido para revisão.
+    """
+    reg = _transformar_votacao_bruta(payload)
+    violacao = _placar_coerente(reg)
+    reg["placar_descartado"] = None
+    if violacao is not None:
+        for c in _CAMPOS_PLACAR:
+            reg[c] = None
+        reg["placar_descartado"] = violacao.motivo
+    return reg
+
+
+def _transformar_votacao_bruta(payload: dict) -> dict:
     aprov = _num(payload.get("aprovacao"))
     return {
         "id_fonte": str(payload["id"]),
@@ -457,7 +475,8 @@ VERIFICADORES_VOTACAO = [
     campo_obrigatorio("id_fonte"),
     campo_obrigatorio("data_hora"),
     campo_obrigatorio("titulo"),
-    _placar_coerente,
+    # Placar incoerente não está aqui: é tratado em transformar_votacao
+    # (descarta o placar, mantém a votação).
 ]
 
 
