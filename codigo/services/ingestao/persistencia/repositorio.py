@@ -795,18 +795,23 @@ def salvar_despesas_senado(
     *,
     source: str = "senado.ceaps",
     source_url: str = BASE_SENADO,
+    resolver_por_data=None,
 ) -> int:
     """Persiste a CEAPS do Senado na MESMA tabela `despesa`. Resolve o perfil por
     NOME (a fonte não traz código): `lookup_senador(nome)` → profile_id (uuid).
-    Sem perfil resolvido, pula (§6, não inventa). Upsert por (perfil_id,
-    cod_documento, parcela) — parcela=0 no Senado torna a chave efetiva."""
-    cache: dict[str, str | None] = {}
+    Com `resolver_por_data(nome, ano, mes)` (senado/resolucao_ceaps), ele decide
+    primeiro — variações de nome e homônimos pela data do fato; o lookup simples
+    fica de reserva. Sem perfil resolvido, pula (§6, não inventa). Upsert por
+    (perfil_id, cod_documento, parcela) — parcela=0 no Senado torna a chave efetiva."""
+    cache: dict[tuple, str | None] = {}
     linhas: list[dict] = []
     for d in aprovados:
         nome = d.get("senador_nome")
-        if nome not in cache:
-            cache[nome] = lookup_senador(nome)
-        perfil_id = cache[nome]
+        ck = (nome, d.get("ano"), d.get("mes"))
+        if ck not in cache:
+            pid = resolver_por_data(nome, d.get("ano"), d.get("mes")) if resolver_por_data else None
+            cache[ck] = pid if pid is not None else lookup_senador(nome)
+        perfil_id = cache[ck]
         if perfil_id is None:
             continue
         linhas.append({
