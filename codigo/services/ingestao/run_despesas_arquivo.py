@@ -38,19 +38,23 @@ def _baixar(url: str, tentativas: int = 4) -> bytes:
     raise RuntimeError("inalcançável")
 
 
-def _linhas_do_banco(raw, ano: int) -> list[dict]:
+def _linhas_do_banco(raw, ano: int, perfis) -> list[dict]:
+    """Linhas do ano no banco, deputado a deputado. Usa o índice
+    despesa_perfil_idx (perfil_id, ano, mes); o filtro por source+ano ordenado
+    por id varria a tabela e estourava o statement_timeout (2026-12-04)."""
     out: list[dict] = []
-    ultimo = None
-    while True:
-        q = (raw.table("despesa").select("id,perfil_id,cod_documento,parcela,valor_liquido")
-             .eq("source", "camara.despesas").eq("ano", ano).order("id").limit(1000))
-        if ultimo:
-            q = q.gt("id", ultimo)
-        lote = q.execute().data or []
-        out.extend(lote)
-        if len(lote) < 1000:
-            return out
-        ultimo = lote[-1]["id"]
+    for perfil in perfis:
+        inicio = 0
+        while True:
+            lote = (raw.table("despesa")
+                    .select("id,perfil_id,cod_documento,parcela,valor_liquido")
+                    .eq("perfil_id", perfil).eq("ano", ano).eq("source", "camara.despesas")
+                    .range(inicio, inicio + 999).execute().data or [])
+            out.extend(lote)
+            if len(lote) < 1000:
+                break
+            inicio += 1000
+    return out
 
 
 def main() -> None:
@@ -111,10 +115,9 @@ def main() -> None:
               f"- recusadas no portão: {recusadas:,} {dict(motivos) or ''}",
               f"- sem perfil no banco (deputado não ingerido): {sem_perfil:,}"]
 
-    banco_linhas = _linhas_do_banco(raw, ano)
+    banco_linhas = _linhas_do_banco(raw, ano, sorted(perfis_no_arquivo))
     obsoletas = [r for r in banco_linhas
-                 if r["perfil_id"] in perfis_no_arquivo
-                 and (r["perfil_id"], r["cod_documento"], r["parcela"]) not in chaves]
+                 if (r["perfil_id"], r["cod_documento"], r["parcela"]) not in chaves]
     soma_obs = sum(float(r["valor_liquido"] or 0) for r in obsoletas)
     frac = len(obsoletas) / max(1, len(banco_linhas))
     resumo.append(f"- obsoletas no banco (fora do arquivo): {len(obsoletas):,} "
