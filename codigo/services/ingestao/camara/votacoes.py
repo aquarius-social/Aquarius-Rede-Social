@@ -41,6 +41,7 @@ from pipeline.camadas import (
     portao_bronze_prata,
 )
 from pipeline.coletor import (
+    exigir_paginacao_completa,
     MAX_JANELA_CAMARA_DIAS,
     ClienteHttp,
     ErroFalha,
@@ -242,6 +243,7 @@ def _coletar_intervalo_votacoes(
         if proximo is None:
             break
         pagina += 1
+    exigir_paginacao_completa(proximo, url, limite_paginas)
     return bronze
 
 

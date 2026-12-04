@@ -38,6 +38,7 @@ from pipeline.camadas import (
     portao_bronze_prata,
 )
 from pipeline.coletor import (
+    exigir_paginacao_completa,
     MAX_JANELA_CAMARA_DIAS,
     ClienteHttp,
     ErroFalha,
@@ -66,6 +67,10 @@ TIPOS_SUPORTADOS = {"PL", "PEC", "MP", "PLP", "PDL"}
 # quarentena por "tipo fora do enum" — ZERO MPs no banco até 2026-11-30. O
 # `identificador` mantém a sigla oficial da fonte ("MPV 1154/2023").
 _TIPO_DA_FONTE = {"MPV": "MP"}
+# Siglas como a FONTE as publica (MP = MPV lá), para o filtro `siglaTipo`.
+SIGLAS_NA_FONTE = tuple(sorted(
+    {k for k, v in _TIPO_DA_FONTE.items() if v in TIPOS_SUPORTADOS}
+    | (TIPOS_SUPORTADOS - set(_TIPO_DA_FONTE.values()))))
 
 
 def _tipo(sigla: Any) -> Any:
@@ -119,6 +124,9 @@ def _coletar_intervalo(
     params: dict[str, Any] = {
         "dataApresentacaoInicio": inicio.isoformat(),
         "dataApresentacaoFim": fim.isoformat(),
+        # Filtra NA FONTE: sem isto a lista traz todos os tipos (requerimentos,
+        # emendas…) — 21 mil itens numa fatia de 60 dias — e o escopo vira 6%.
+        "siglaTipo": ",".join(SIGLAS_NA_FONTE),
         "itens": itens_por_pagina,
         "ordem": "ASC",
         "ordenarPor": "id",
@@ -137,6 +145,7 @@ def _coletar_intervalo(
         if proximo is None:
             break
         pagina += 1
+    exigir_paginacao_completa(proximo, url, limite_paginas)
     return bronze
 
 

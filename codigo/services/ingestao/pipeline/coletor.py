@@ -50,6 +50,25 @@ class ErroFalha(Exception):
         self.status = status
 
 
+class ErroPaginacaoTruncada(ErroFalha):
+    """O teto de páginas foi atingido com a fonte ainda oferecendo `next`.
+
+    Truncar em silêncio grava um ano "completo" que não é (achado 2026-12-04:
+    proposições da Câmara 2023–2026 perderam até metade por isso — a fatia de
+    60 dias tinha 21 mil itens e o teto era 10 mil). Falhar alto é o único
+    comportamento aceitável: o teto existe contra laço infinito, nunca contra
+    volume (Metodologia, modo de falha "ausência concluída de amostra").
+    """
+
+
+def exigir_paginacao_completa(proximo: str | None, url: str, limite_paginas: int) -> None:
+    """Chamar ao sair do laço de paginação: `proximo` pendente = truncou."""
+    if proximo is not None:
+        raise ErroPaginacaoTruncada(
+            f"{url}: teto de {limite_paginas} páginas atingido e a fonte ainda tem "
+            f"próxima página ({proximo}). Fatie a janela ou filtre na fonte.")
+
+
 @dataclass(frozen=True)
 class PoliticaRetry:
     """Retry exponencial com teto.

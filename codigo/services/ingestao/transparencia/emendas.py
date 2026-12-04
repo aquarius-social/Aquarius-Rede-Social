@@ -36,6 +36,7 @@ from pipeline.camadas import (
     portao_bronze_prata,
 )
 from pipeline.coletor import (
+    ErroPaginacaoTruncada,
     ClienteHttp,
     ErroFalha,
     ErroInstabilidade,
@@ -82,6 +83,10 @@ def coletar_bronze_emendas(
         for item in itens:
             bronze.append(RegistroBronze.de(FONTE, url, item))
         pagina += 1
+    else:
+        # Saiu pelo teto sem ver a página vazia: há mais dados na fonte.
+        raise ErroPaginacaoTruncada(
+            f"{url} ano={ano}: teto de {limite_paginas} páginas atingido sem página vazia.")
     return bronze
 
 
