@@ -132,11 +132,12 @@ class TestIdentidadeValor(unittest.TestCase):
         self.assertEqual(r.aprovados, [])
         self.assertEqual(r.quarentena[0][1].dimensao, "precisao")
 
-    def test_debito_interno_sinal_invertido_passa(self):
-        # ramal: documento 8,58, líquido −8,58 (fonte viva, deputado 178929, 2018)
+    def test_sinal_invertido_recusa(self):
+        # API 2026-12-04: documento 55.899,55, líquido −55.899,55 (deputado 74374).
+        # O arquivo anual soma positivo; aceitar gravou negativos sobre os corretos.
         r = processar_despesas_para_prata(
-            [_bronze(_despesa(doc=8.58, glosa=0, liq=-8.58, cod=0))], "178929")
-        self.assertEqual(len(r.aprovados), 1)
+            [_bronze(_despesa(doc=55899.55, glosa=0, liq=-55899.55))], "74374")
+        self.assertEqual(r.aprovados, [])
 
     def test_sinal_invertido_com_modulo_errado_recusa(self):
         r = processar_despesas_para_prata(

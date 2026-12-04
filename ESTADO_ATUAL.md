@@ -46,6 +46,18 @@ até 9 cópias da mesma passagem. Correção: `codigo_sintetico` (negativo, est�
 conteúdo com valor COM sinal). Ação: `backfill-despesas.yml` 2018–2026; DEPOIS, migration
 de limpeza apaga as linhas `camara.despesas` com `cod_documento` NULL (obsoletas). Até a
 limpeza, 2025/2026 ficam ainda mais inflados (linhas novas + cópias velhas).
+**🔴🔴 Despesas Câmara — API com SINAL INVERTIDO; 2018/2019 CORROMPIDOS (2026-12-04 noite):**
+a API `/deputados/{id}/despesas` passou a publicar a MAIORIA das linhas com líquido negativo
+(documento +X, líquido −X; ex. deputado 178929/2018: 1.707 de 1.931). Lido como "débito
+interno", o PR #41 + migration 0046 passaram a aceitar → o backfill sobrescreveu 2018 (inteiro)
+e 2019 (maior parte) com negativos: líquido 2018 = −R$ 101,5 mi, 2019 = −R$ 78,0 mi. 2020+
+intactos. Backfill CANCELADO; 0047 volta a identidade estrita no banco (NOT VALID). Prova de
+que é a API: Σ(documento − glosa) 2018 no banco = R$ 215,19 mi ≈ arquivo anual R$ 215,20 mi.
+**Correção:** despesas da Câmara passam a vir do ARQUIVO ANUAL (`camara/despesas_arquivo.py`,
+`run_despesas_arquivo.py`, `backfill-despesas.yml` com `podar`), inclusive na coleta semanal;
+a API sai de despesas. Resolve também janeiro do ano de troca e documento 0. Ação: carga
+2018–2026 (ensaio) → conferir → carga com `podar=true` (aprovação).
+
 **CEAPS (Senado):** sem esse bug (0 nulos), mas −2,4% vs arquivo — provável senador não
 resolvido por nome (pulado por desenho). A investigar.
 

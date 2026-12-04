@@ -71,7 +71,9 @@ jobs:
           AQUARIUS_JANELA_DIAS: ${{ steps.modo.outputs.completo == 'true' && '30' || '7' }}
           AQUARIUS_CEAPS: ${{ steps.modo.outputs.completo }}
           AQUARIUS_HISTORICO: ${{ steps.modo.outputs.completo }}
-          AQUARIUS_DESPESAS: ${{ steps.modo.outputs.completo }}
+          # Despesas da Câmara saíram da API (sinal invertido, 2026-12-04): agora
+          # vêm do arquivo anual no passo próprio abaixo.
+          AQUARIUS_DESPESAS: '0'
           AQUARIUS_ENRIQUECER: ${{ steps.modo.outputs.completo }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
@@ -102,6 +104,18 @@ jobs:
             AQUARIUS_PRESENCA_ANO=$A python run_presenca.py
             AQUARIUS_PRESENCA_ANO=$A python run_presenca_senado.py
           done
+
+      # Despesas da Câmara do ano corrente pelo ARQUIVO ANUAL (fonte de verdade;
+      # a API publica o líquido com sinal invertido). Só na rodada COMPLETA. Sem
+      # poda: apagar obsoletas é decisão manual (backfill-despesas, podar=true).
+      - name: Despesas da Câmara (arquivo anual, semanal)
+        if: steps.modo.outputs.completo == 'true'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          AQUARIUS_DESP_ANO=$(date -u +%Y) python run_despesas_arquivo.py
 
       # Autoria das proposições do ano corrente (0041): Câmara = 1 arquivo;
       # Senado = só matérias novas (resumível).
