@@ -165,8 +165,8 @@ def ceaps(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
     linhas = _linhas_csv(baixar_ceaps_urllib(url, timeout=300))
     soma = sum(valor_br(r.get("VALOR_REEMBOLSADO")) or 0.0 for r in linhas)
     b = raw.rpc("reconciliacao_despesa", {"p_source": "senado.ceaps", "p_ano": ano}).execute().data[0]
-    out = [_linha("CEAPS (linhas)", len(linhas), b["registros"]),
-           _linha_valor("CEAPS (R$ reembolsado)", soma, float(b["soma_liquido"]))]
+    out = [_linha("CEAPS antes do reparo (linhas)" if reparar else "CEAPS (linhas)", len(linhas), b["registros"]),
+           _linha_valor("CEAPS antes do reparo (R$ reembolsado)" if reparar else "CEAPS (R$ reembolsado)", soma, float(b["soma_liquido"]))]
 
     prata = processar_ceaps_para_prata([RegistroBronze.de(FONTE, url, r) for r in linhas])
     rec_v = sum(valor_br(reg.payload.get("VALOR_REEMBOLSADO")) or 0.0 for reg, _ in prata.quarentena)
@@ -205,6 +205,11 @@ def ceaps(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
         from persistencia.repositorio import salvar_despesas_senado
         n = salvar_despesas_senado(banco_sb, resolvidos, lambda _n: None, resolver_por_data=resolver)
         out.append(f"- **reparo CEAPS:** {n:,} linhas regravadas (nome + data do fato)")
+        # Relê o banco: o comparativo acima é o estado ANTES do reparo (2026-12-05
+        # ele mostrava −1..−7% depois de um reparo que já tinha fechado a conta).
+        b2 = raw.rpc("reconciliacao_despesa", {"p_source": "senado.ceaps", "p_ano": ano}).execute().data[0]
+        out.append(_linha("CEAPS após o reparo (linhas)", len(linhas), b2["registros"]))
+        out.append(_linha_valor("CEAPS após o reparo (R$ reembolsado)", soma, float(b2["soma_liquido"])))
     return out
 
 
