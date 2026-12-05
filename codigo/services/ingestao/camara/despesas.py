@@ -157,6 +157,39 @@ def transformar_despesa(payload: dict, deputado_id_fonte: str) -> dict:
     }
 
 
+_CAMPOS_VARIANTE = (
+    "ano", "mes", "data_documento", "tipo_despesa", "num_documento",
+    "valor_documento", "valor_glosa", "valor_liquido", "fornecedor_cnpj_cpf",
+    "num_ressarcimento", "cod_lote",
+)
+
+
+def atribuir_variantes(aprovados: list[dict]) -> None:
+    """Preenche `variante` em cada despesa (in place) — parte da chave única
+    (perfil, documento, parcela, variante), migration 0050.
+
+    Achado 2026-12-05 (arquivos 2019–2025): o MESMO documento+parcela aparece em
+    várias linhas legítimas do arquivo oficial — original e estorno, estorno de
+    estorno, dois lançamentos positivos. Com a chave antiga o upsert guardava só
+    a última (R$ 0,2–4 mi/ano de diferença). Regra:
+      • documento+parcela único no lote → variante '' (chave de sempre);
+      • repetido → impressão digital do CONTEÚDO da linha (estável entre
+        recargas, independe da ordem do arquivo). Duas linhas de conteúdo
+        idêntico recebem a mesma variante e continuam colapsando — cópia é cópia.
+    """
+    grupos: dict[tuple, list[dict]] = {}
+    for d in aprovados:
+        grupos.setdefault((d.get("deputado_id_fonte"), d.get("cod_documento"),
+                           d.get("parcela")), []).append(d)
+    for linhas in grupos.values():
+        if len(linhas) == 1:
+            linhas[0]["variante"] = ""
+            continue
+        for d in linhas:
+            txt = "|".join(repr(d.get(c)) for c in _CAMPOS_VARIANTE)
+            d["variante"] = hashlib.sha256(txt.encode()).hexdigest()[:16]
+
+
 def _identidade_valor(registro: dict) -> Violacao | None:
     """§5.2: documento - glosa = líquido. None quando algum valor falta (não dá
     para checar). Comparação arredondada a 2 casas (a fonte entrega float)."""

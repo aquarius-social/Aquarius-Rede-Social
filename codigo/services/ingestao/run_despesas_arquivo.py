@@ -49,7 +49,7 @@ def _linhas_do_banco(raw, ano: int, perfis) -> list[dict]:
         inicio = 0
         while True:
             lote = (raw.table("despesa")
-                    .select("id,perfil_id,cod_documento,parcela,valor_liquido")
+                    .select("id,perfil_id,cod_documento,parcela,variante,valor_liquido")
                     .eq("perfil_id", perfil).eq("ano", ano).eq("source", "camara.despesas")
                     .range(inicio, inicio + 999).execute().data or [])
             out.extend(lote)
@@ -63,7 +63,7 @@ def main() -> None:
     carregar_env()
     from supabase import create_client
 
-    from camara.despesas import processar_despesas_para_prata
+    from camara.despesas import atribuir_variantes, processar_despesas_para_prata
     from camara.despesas_arquivo import FONTE, URL_ARQUIVO, abrir_zip, linhas_do_csv, para_payload_api
     from persistencia.repositorio import lookup_id_externo, salvar_despesas
     from persistencia.supabase_adapter import BancoSupabase
@@ -95,6 +95,7 @@ def main() -> None:
     dup_soma: dict[str, float] = defaultdict(float)
     dup_ex: list[dict] = []
     neg_arquivo = 0
+    multi = 0
     perfis_no_arquivo: set[str] = set()
     salvas = recusadas = sem_perfil = 0
     soma = 0.0
@@ -106,14 +107,17 @@ def main() -> None:
             continue
         perfis_no_arquivo.add(perfil)
         prata = processar_despesas_para_prata(bronze, dep)
+        atribuir_variantes(prata.aprovados)
+        multi += sum(1 for d in prata.aprovados if d["variante"])
         recusadas += len(prata.quarentena)
         for _, v in prata.quarentena:
             motivos[v.dimensao] += 1
         for d in prata.aprovados:
-            k = (perfil, d["cod_documento"], d["parcela"])
+            k = (perfil, d["cod_documento"], d["parcela"], d["variante"])
             if k in primeira:
-                # Mesma chave de upsert duas vezes no arquivo: o gravador fica com
-                # a ÚLTIMA. Idêntica = cópia inofensiva; distinta = dinheiro some.
+                # Mesma chave de upsert (com variante) duas vezes no arquivo: o
+                # gravador fica com a ÚLTIMA. Idêntica = cópia inofensiva; distinta
+                # = dinheiro some (com a variante, deve ser 0).
                 a = primeira[k]
                 ident = all(a.get(c) == d.get(c) for c in _CAMPOS_COMPARAR)
                 dup["identicas" if ident else "distintas"] += 1
@@ -138,13 +142,15 @@ def main() -> None:
               f"- sem perfil no banco (deputado não ingerido): {sem_perfil:,}",
               f"- chave repetida no arquivo: {dup['identicas']:,} idênticas · "
               f"{dup['distintas']:,} DISTINTAS (R$ {dup_soma['distintas']:,.2f} que o upsert perde)",
-              f"- linhas negativas no próprio arquivo (aprovadas): {neg_arquivo:,}"]
+              f"- linhas negativas no próprio arquivo (aprovadas): {neg_arquivo:,}",
+              f"- linhas de documento com vários lançamentos (preservadas pela variante): {multi:,}"]
     for e in dup_ex:
         resumo.append(f"  - ex. distinta: {e}")
 
     banco_linhas = _linhas_do_banco(raw, ano, sorted(perfis_no_arquivo))
-    obsoletas = [r for r in banco_linhas
-                 if (r["perfil_id"], r["cod_documento"], r["parcela"]) not in chaves]
+    def _k(r):
+        return (r["perfil_id"], r["cod_documento"], r["parcela"], r.get("variante") or "")
+    obsoletas = [r for r in banco_linhas if _k(r) not in chaves]
     soma_obs = sum(float(r["valor_liquido"] or 0) for r in obsoletas)
     # Linhas do ano de deputados AUSENTES do arquivo (a poda não as vê).
     tot = (raw.rpc("reconciliacao_despesa", {"p_source": "camara.despesas", "p_ano": ano})
@@ -153,7 +159,7 @@ def main() -> None:
     fora_v = float(tot.get("soma_liquido") or 0) - sum(float(r["valor_liquido"] or 0) for r in banco_linhas)
     resumo.append(f"- banco: deputados FORA do arquivo: {fora_n:,} linhas · R$ {fora_v:,.2f} (não podadas)")
     neg_mantidas = [r for r in banco_linhas if (r["valor_liquido"] or 0) < 0
-                    and (r["perfil_id"], r["cod_documento"], r["parcela"]) in chaves]
+                    and _k(r) in chaves]
     resumo.append(f"- banco: negativas com chave do arquivo (ficam após a poda): {len(neg_mantidas):,} · "
                   f"R$ {sum(float(r['valor_liquido']) for r in neg_mantidas):,.2f}")
     frac = len(obsoletas) / max(1, len(banco_linhas))
