@@ -214,6 +214,25 @@ class TestDeputados(unittest.TestCase):
         self.assertEqual(len(banco.tabelas["id_externo"]), 1)
 
 
+    def test_nome_diferente_na_fonte_nao_cria_perfil_sombra(self):
+        """Achado 2026-12-05: o mesmo deputado chega como 'Dagoberto Nogueira' e
+        como 'DAGOBERTO'. O slug (nome+id) muda; o perfil e o vínculo NÃO."""
+        banco = FakeBanco()
+        [p1] = salvar_deputados(banco, [transformar_deputado(_dep(did=141411, nome="Dagoberto Nogueira"))])
+        [p2] = salvar_deputados(banco, [transformar_deputado(_dep(did=141411, nome="DAGOBERTO"))])
+        self.assertEqual(p1, p2)
+        self.assertEqual(len(banco.tabelas["profiles"]), 1)
+        self.assertEqual(banco.tabelas["profiles"][0]["slug"], "dagoberto-nogueira-141411")
+        self.assertEqual(lookup_id_externo(banco)("camara", "141411"), p1)
+
+    def test_id_diferente_com_mesmo_nome_continua_pessoas_distintas(self):
+        """Recusa: homônimo com outro id da fonte é OUTRA pessoa — dois perfis."""
+        banco = FakeBanco()
+        [a] = salvar_deputados(banco, [transformar_deputado(_dep(did=1, nome="Pedro Chaves"))])
+        [b] = salvar_deputados(banco, [transformar_deputado(_dep(did=2, nome="Pedro Chaves"))])
+        self.assertNotEqual(a, b)
+
+
 # =============================================================================
 # Proposições
 # =============================================================================

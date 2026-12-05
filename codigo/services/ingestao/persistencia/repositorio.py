@@ -160,7 +160,22 @@ def salvar_deputados(
         linha_profile = {c: d.get(c) for c in _COLS_PROFILE}
         linha_profile["source"] = source
         linha_profile["source_url"] = source_url
-        [perfil] = cliente.upsert("profiles", [linha_profile], conflito="slug")
+        # IDENTIDADE PELO ID DA FONTE, não pelo slug. O slug é nome+id, e o nome
+        # do mesmo deputado varia entre endpoints/legislaturas ("Dagoberto
+        # Nogueira" × "DAGOBERTO"): upsert por slug criava um perfil NOVO e o
+        # upsert do id_externo abaixo mudava o vínculo para ele, deixando votos,
+        # despesas e mandatos no perfil antigo (42 perfis-sombra, 2026-12-05).
+        # Se o id da fonte já tem perfil, atualiza AQUELE e preserva o slug.
+        vinculo = cliente.selecionar_um("id_externo", {
+            "sistema": d["sistema_externo"], "identificador": d["identificador_externo"]})
+        existente = (cliente.selecionar_um("profiles", {"id": vinculo["profile_id"]})
+                     if vinculo and vinculo.get("profile_id") else None)
+        if existente is not None:
+            linha_profile["id"] = existente["id"]
+            linha_profile["slug"] = existente["slug"]
+            [perfil] = cliente.upsert("profiles", [linha_profile], conflito="id")
+        else:
+            [perfil] = cliente.upsert("profiles", [linha_profile], conflito="slug")
         pid = perfil["id"]
 
         cliente.upsert("id_externo", [{
@@ -345,7 +360,19 @@ def salvar_senadores(
             linha_profile = {c: s.get(c) for c in _COLS_PROFILE}
             linha_profile["source"] = source
             linha_profile["source_url"] = source_url
-            [perfil] = cliente.upsert("profiles", [linha_profile], conflito="slug")
+            # Mesma regra dos deputados: o id do Senado que já tem perfil
+            # atualiza AQUELE perfil (slug preservado) — nome diferente não cria
+            # perfil-sombra nem move o vínculo.
+            vinc = cliente.selecionar_um("id_externo", {
+                "sistema": "senado", "identificador": s["identificador_externo"]})
+            existente = (cliente.selecionar_um("profiles", {"id": vinc["profile_id"]})
+                         if vinc and vinc.get("profile_id") else None)
+            if existente is not None:
+                linha_profile["id"] = existente["id"]
+                linha_profile["slug"] = existente["slug"]
+                [perfil] = cliente.upsert("profiles", [linha_profile], conflito="id")
+            else:
+                [perfil] = cliente.upsert("profiles", [linha_profile], conflito="slug")
             pid = perfil["id"]
             cliente.upsert("id_externo", [{
                 "profile_id": pid,
