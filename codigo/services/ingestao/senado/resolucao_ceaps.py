@@ -51,9 +51,11 @@ def _subsequencia(curto: tuple[str, ...], longo: tuple[str, ...]) -> bool:
 
 
 def _intervalo(vigencia: str) -> tuple[date, date | None] | None:
-    """'[2019-02-01,2027-01-31)' → (início, fim exclusivo|None)."""
+    """'[2019-02-01,2027-01-31)' → (início, fim exclusivo|None). O Postgres
+    devolve 'empty' para intervalo vazio (3 mandatos do Senado em 2026-12-04):
+    não cobre data nenhuma → None."""
     v = (vigencia or "").strip()
-    if len(v) < 3:
+    if len(v) < 3 or "," not in v:
         return None
     ini_s, fim_s = v[1:-1].split(",")
     ini = date.fromisoformat(ini_s) if ini_s.strip() else date.min
