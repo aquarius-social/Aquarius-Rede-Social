@@ -782,10 +782,12 @@ def salvar_despesas(
             "fornecedor_nome": d.get("fornecedor_nome"),
             "fornecedor_cnpj_cpf": d.get("fornecedor_cnpj_cpf"),
             "url_documento": d.get("url_documento"),
+            # '' = documento+parcela único; senão impressão do conteúdo (0050).
+            "variante": d.get("variante") or "",
             "source": source, "source_url": source_url,
         })
     return _upsert_lote(cliente, "despesa", linhas,
-                        conflito="perfil_id,cod_documento,parcela")
+                        conflito="perfil_id,cod_documento,parcela,variante")
 
 
 def salvar_despesas_senado(
@@ -829,10 +831,12 @@ def salvar_despesas_senado(
             "fornecedor_nome": d.get("fornecedor_nome"),
             "fornecedor_cnpj_cpf": d.get("fornecedor_cnpj_cpf"),
             "url_documento": d.get("url_documento"),
+            # '' = documento+parcela único; senão impressão do conteúdo (0050).
+            "variante": d.get("variante") or "",
             "source": source, "source_url": source_url,
         })
     return _upsert_lote(cliente, "despesa", linhas,
-                        conflito="perfil_id,cod_documento,parcela")
+                        conflito="perfil_id,cod_documento,parcela,variante")
 
 
 # -----------------------------------------------------------------------------

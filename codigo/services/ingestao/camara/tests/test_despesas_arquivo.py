@@ -3,7 +3,7 @@
 import io
 import unittest
 
-from camara.despesas import processar_despesas_para_prata, transformar_despesa
+from camara.despesas import atribuir_variantes, processar_despesas_para_prata, transformar_despesa
 from camara.despesas_arquivo import (
     COLUNAS_EXIGIDAS, CabecalhoInesperado, linhas_do_csv, para_payload_api)
 from pipeline.camadas import RegistroBronze
@@ -75,6 +75,44 @@ class TestConversao(unittest.TestCase):
         dep, p = para_payload_api(_linha(vlrLiquido="-55899.55"))
         r = processar_despesas_para_prata([RegistroBronze.de("camara.despesas", "u", p)], dep)
         self.assertEqual(r.aprovados, [])
+
+
+class TestVariante(unittest.TestCase):
+    """Achado 2026-12-05: documento+parcela com várias linhas legítimas."""
+    def _aprovados(self, *linhas):
+        bronze = []
+        for kw in linhas:
+            dep, p = para_payload_api(_linha(**kw))
+            bronze.append(RegistroBronze.de("camara.despesas", "u", p))
+        return processar_despesas_para_prata(bronze, dep).aprovados
+
+    def test_documento_unico_mantem_chave_de_sempre(self):
+        a = self._aprovados({})
+        atribuir_variantes(a)
+        self.assertEqual(a[0]["variante"], "")
+
+    def test_original_e_estorno_coexistem(self):
+        a = self._aprovados(
+            {"numMes": "11", "vlrDocumento": "1386.5", "vlrLiquido": "1386.5"},
+            {"numMes": "12", "vlrDocumento": "-1318.71", "vlrLiquido": "-1318.71",
+             "datEmissao": "2019-12-20T00:00:00"})
+        atribuir_variantes(a)
+        self.assertEqual(len({d["variante"] for d in a}), 2)
+        self.assertTrue(all(d["variante"] for d in a))
+        self.assertAlmostEqual(sum(d["valor_liquido"] for d in a), 67.79, places=2)
+
+    def test_variante_independe_da_ordem(self):
+        x = {"vlrDocumento": "80", "vlrLiquido": "80"}
+        y = {"vlrDocumento": "2007.3", "vlrLiquido": "2007.3"}
+        a, b = self._aprovados(x, y), self._aprovados(y, x)
+        atribuir_variantes(a); atribuir_variantes(b)
+        self.assertEqual({d["variante"] for d in a}, {d["variante"] for d in b})
+
+    def test_copia_identica_continua_colapsando(self):
+        """Recusa: duas linhas iguais não viram duas despesas."""
+        a = self._aprovados({}, {})
+        atribuir_variantes(a)
+        self.assertEqual(a[0]["variante"], a[1]["variante"])
 
 
 if __name__ == "__main__":
