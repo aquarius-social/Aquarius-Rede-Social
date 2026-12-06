@@ -299,6 +299,26 @@ class TestDespesas(unittest.TestCase):
         lookup = lookup_id_externo(banco)
         self.assertEqual(salvar_despesas(banco, [self._desp("000")], lookup), 0)
 
+    def test_mesmo_documento_em_dois_anos_sao_duas_linhas(self):
+        # O arquivo de 2023 e o de 2024 publicam o mesmo codDocumento; sem o ano
+        # na chave o ano gravado depois sobrescrevia o outro (2023: −1.481 linhas).
+        banco = FakeBanco()
+        salvar_deputados(banco, [transformar_deputado(_dep(204379))])
+        lookup = lookup_id_externo(banco)
+        a = self._desp("204379")
+        b = dict(a, ano=2026, mes=1)
+        salvar_despesas(banco, [a], lookup)
+        salvar_despesas(banco, [b], lookup)
+        self.assertEqual(sorted(r["ano"] for r in banco.tabelas["despesa"]), [2025, 2026])
+
+    def test_mesmo_documento_mesmo_ano_regravado_continua_uma_linha(self):
+        banco = FakeBanco()
+        salvar_deputados(banco, [transformar_deputado(_dep(204379))])
+        lookup = lookup_id_externo(banco)
+        salvar_despesas(banco, [self._desp("204379")], lookup)
+        salvar_despesas(banco, [self._desp("204379")], lookup)
+        self.assertEqual(len(banco.tabelas["despesa"]), 1)
+
 
 class TestEventos(unittest.TestCase):
     def _ev(self, casa="senado", idf="14883", slug="comissao-sf-cdh-834"):
