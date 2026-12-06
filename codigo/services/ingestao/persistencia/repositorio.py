@@ -814,7 +814,7 @@ def salvar_despesas(
             "source": source, "source_url": source_url,
         })
     return _upsert_lote(cliente, "despesa", linhas,
-                        conflito="perfil_id,cod_documento,parcela,variante")
+                        conflito="perfil_id,ano,cod_documento,parcela,variante")
 
 
 def salvar_despesas_senado(
@@ -831,7 +831,7 @@ def salvar_despesas_senado(
     Com `resolver_por_data(nome, ano, mes)` (senado/resolucao_ceaps), ele decide
     primeiro — variações de nome e homônimos pela data do fato; o lookup simples
     fica de reserva. Sem perfil resolvido, pula (§6, não inventa). Upsert por
-    (perfil_id, cod_documento, parcela) — parcela=0 no Senado torna a chave efetiva."""
+    (perfil_id, ano, cod_documento, parcela, variante) — parcela=0 no Senado."""
     cache: dict[tuple, str | None] = {}
     linhas: list[dict] = []
     for d in aprovados:
@@ -863,7 +863,7 @@ def salvar_despesas_senado(
             "source": source, "source_url": source_url,
         })
     return _upsert_lote(cliente, "despesa", linhas,
-                        conflito="perfil_id,cod_documento,parcela,variante")
+                        conflito="perfil_id,ano,cod_documento,parcela,variante")
 
 
 # -----------------------------------------------------------------------------
