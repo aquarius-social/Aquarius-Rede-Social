@@ -5,7 +5,37 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-04.
+Atualização: 2026-12-06.
+
+## ✅ Despesas e CEAPS fecham com a fonte — 2026-12-06 (prevalece sobre os blocos de 12-04)
+
+**Câmara 2019–2025 = arquivo anual + linhas de deputados ausentes do arquivo, exato** (2019,
+2020, 2022, 2024, 2025 ao centavo; 2021 +R$ 6,6 mil e 2023 +R$ 29 em ~R$ 210–250 mi/ano,
+efeito das cópias idênticas que o arquivo repete). Três causas corrigidas:
+1. **Vários lançamentos por documento** (original + estorno, estorno de estorno): a chave
+   (perfil, documento, parcela) guardava só o último — −R$ 4 mi/ano em 2024–25. Coluna
+   `despesa.variante` (0050/0051): `''` se único, impressão do conteúdo se vários (PR #54).
+2. **Mesmo documento em dois anos**: sem o ano na chave, o ano gravado por último tomava a
+   linha do outro (2023 −1.481 linhas, −R$ 1,9 mi). Chave agora
+   `(perfil, ano, cod_documento, parcela, variante)` — 0052/0053, PR #56.
+3. **Perfis-sombra** (42, criados por slug nome+id quando a fonte muda o nome): causa
+   fechada no PR #52 (upsert por `id_externo` antes do slug); 0049 apagou 36.448 despesas
+   que tinham cópia exata no perfil verdadeiro (R$ 48,9 mi).
+Podadas 37.803 linhas obsoletas (2019–2025), depois a recarga com a chave de ano: 0 obsoletas.
+2018 e 2026 recarregados com a chave nova (ensaio) em 2026-12-06.
+
+**CEAPS (Senado):** resolução por nome + mandato na data (`senado/resolucao_ceaps.py`,
+PR #50/#51). Depois do reparo: 2018–2022 exatos; 2023–2026 +3 a +13 linhas (lançamentos que
+saíram da fonte). 0 recusadas, 0 senadores sem perfil. Relatório relê o banco após o
+reparo (PR #55).
+
+**Pendente:**
+- **Perfis-sombra, 2ª rodada:** 14.932 despesas sem cópia (R$ 13,35 mi, as "linhas de
+  deputados fora do arquivo" de cada ano) + votos, vínculos, discursos e emendas dos 42
+  perfis → mover para o perfil verdadeiro e apagar o sombra. Mostrar a lista antes.
+- Resíduo de PLs 2018–2022 (<2%); recoleta de matérias/tramitações do Senado.
+- Ações do usuário: revogar PAT, girar a service key do Supabase, deploy Prometeus.
+
 
 ## 🔴 Reconciliação de contagens 2026-12-04 — prevalece sobre tudo abaixo
 
