@@ -107,6 +107,8 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         no_banco |= {x["id_na_fonte"] for x in res.data or []}
     faltam = [r for r in linhas if r["id"] not in no_banco]
     if not faltam:
+        if reparar:
+            out.append(_enriquecer_do_arquivo(raw, ano, linhas))
         return out
     antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
     out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
@@ -124,7 +126,51 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         motivos = Counter(v.dimensao for _, v in prata.quarentena)
         out.append(f"- **reparo proposições:** {n} gravadas do arquivo anual; "
                    f"{len(prata.quarentena)} recusadas no portão {dict(motivos) or ''}")
+        # depois de gravar: as recém-repostas também precisam de tema/inteiro teor
+        out.append(_enriquecer_do_arquivo(raw, ano, linhas))
     return out
+
+
+def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
+    """Preenche `tema` e `inteiro_teor_url` (e `situacao`, se vazia) das proposições
+    do ano que estão SEM tema e SEM inteiro teor, a partir do arquivo anual. Na
+    coleta normal esses campos vêm do detalhe, mas o run_proposicao_detalhe pula
+    quem já tem situação — caso das repostas pelo arquivo. Só preenche campo vazio;
+    nunca sobrescreve."""
+    from camara.proposicoes import enriquecimento_do_arquivo
+    vazias = []
+    inicio = 0
+    while True:
+        lote = (raw.table("proposicao").select("id,id_na_fonte,situacao")
+                .eq("casa_origem", "camara").eq("ano", ano)
+                .is_("tema", "null").is_("inteiro_teor_url", "null")
+                .range(inicio, inicio + 999).execute().data or [])
+        vazias.extend(lote)
+        if len(lote) < 1000:
+            break
+        inicio += 1000
+    por_id = {r["id"]: r for r in linhas}
+    feitas = 0
+    falhas: list[str] = []
+    for v in vazias:
+        r = por_id.get(v["id_na_fonte"])
+        if r is None:
+            continue
+        enr = enriquecimento_do_arquivo(r)
+        if v.get("situacao"):
+            enr.pop("situacao")
+        enr = {k: x for k, x in enr.items() if x}
+        if enr:
+            try:
+                raw.table("proposicao").update(enr).eq("id", v["id"]).execute()
+                feitas += 1
+            except Exception as e:  # noqa: BLE001 — uma linha não derruba o ano
+                falhas.append(f"{v['id_na_fonte']}: {type(e).__name__}")
+    txt = (f"- tema/inteiro teor do arquivo: {feitas} de {len(vazias)} proposições "
+           f"sem os dois preenchidas")
+    if falhas:
+        txt += f" · ⚠️ {len(falhas)} falharam (ex.: {', '.join(falhas[:3])})"
+    return txt
 
 
 def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:

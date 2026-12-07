@@ -451,3 +451,18 @@ class TestPayloadDoArquivo(unittest.TestCase):
         from camara.proposicoes import payload_do_arquivo
         self.assertNotIn("statusProposicao",
                          payload_do_arquivo(dict(self.LINHA, ultimoStatus_descricaoSituacao="")))
+
+
+class TestEnriquecimentoDoArquivo(unittest.TestCase):
+    def test_traz_tema_e_inteiro_teor_do_arquivo(self):
+        from camara.proposicoes import enriquecimento_do_arquivo
+        e = enriquecimento_do_arquivo({"keywords": "Gestão fiscal; conselho",
+                                       "urlInteiroTeor": "https://x/teor.pdf",
+                                       "ultimoStatus_descricaoSituacao": "Arquivada"})
+        self.assertEqual(e, {"situacao": "Arquivada", "tema": "Gestão fiscal, conselho",
+                             "inteiro_teor_url": "https://x/teor.pdf"})
+
+    def test_campos_vazios_ficam_none(self):
+        from camara.proposicoes import enriquecimento_do_arquivo
+        self.assertEqual(enriquecimento_do_arquivo({"keywords": " ", "urlInteiroTeor": ""}),
+                         {"situacao": None, "tema": None, "inteiro_teor_url": None})
