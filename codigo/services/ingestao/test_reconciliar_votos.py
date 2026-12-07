@@ -10,16 +10,22 @@ from run_reconciliar import (
 class TestContarVotosArquivo(unittest.TestCase):
     def test_conta_um_por_deputado_e_ignora_linha_repetida(self):
         linhas = [
-            {"idVotacao": "1-1", "deputado_id": "10"},
-            {"idVotacao": "1-1", "deputado_id": "11"},
-            {"idVotacao": "1-1", "deputado_id": "10"},   # repetida no arquivo
-            {"idVotacao": "2-1", "deputado_id": "10"},
+            {"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},
+            {"idVotacao": "1-1", "deputado_id": "11", "voto": "Não"},
+            {"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},   # repetida no arquivo
+            {"idVotacao": "2-1", "deputado_id": "10", "voto": "Sim"},
         ]
         self.assertEqual(contar_votos_arquivo(linhas), Counter({"1-1": 2, "2-1": 1}))
 
+    def test_artigo_17_nao_conta_como_voto(self):  # Metodologia §10
+        linhas = [{"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": "204536", "voto": "Artigo 17"}]
+        self.assertEqual(contar_votos_arquivo(linhas), Counter({"1-1": 1}))
+
     def test_recusa_linha_sem_votacao_ou_sem_deputado(self):
-        linhas = [{"idVotacao": "", "deputado_id": "10"},
-                  {"idVotacao": "1-1", "deputado_id": None}]
+        linhas = [{"idVotacao": "", "deputado_id": "10", "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": None, "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": "12", "voto": ""}]  # fonte sem posição
         self.assertEqual(contar_votos_arquivo(linhas), Counter())
 
 

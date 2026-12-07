@@ -257,11 +257,18 @@ def sobras(ids_fonte: set[str], ids_banco: set[str]) -> list[str]:
 
 
 def contar_votos_arquivo(linhas) -> Counter:
-    """Votos por `idVotacao` no `votacoesVotos-{ano}.csv` (um por deputado)."""
+    """Votos por `idVotacao` no `votacoesVotos-{ano}.csv` (um por deputado).
+    "Artigo 17" (quem presidiu) não conta: o coletor não o grava como voto, por
+    regra (Metodologia §10, `ROTULOS_PRESIDENCIA`) — contar seria apontar como
+    falta o que é correto."""
+    from camara.votacoes import ROTULOS_PRESIDENCIA
     c: Counter = Counter()
     vistos: set[tuple[str, str]] = set()
     for r in linhas:
         vid, dep = r.get("idVotacao"), r.get("deputado_id")
+        voto = (r.get("voto") or "").strip()
+        if not voto or voto in ROTULOS_PRESIDENCIA:   # vazio: fonte sem posição (ex.: 2175857-4)
+            continue
         if not vid or not dep or (vid, dep) in vistos:
             continue
         vistos.add((vid, dep))
