@@ -242,6 +242,35 @@ def extrair_enriquecimento_proposicao(detalhe: dict) -> dict:
     }
 
 
+def payload_do_arquivo(linha: dict) -> dict:
+    """Linha do arquivo anual `proposicoes-{ano}.csv` → payload no shape do item da
+    API, para passar pelo MESMO portão (`processar_para_prata`).
+
+    Existe para as proposições que a coleta por janela de data NUNCA vê: numeradas
+    num ano ≥ 2018 mas com `dataApresentacao` anterior à primeira janela (ex.:
+    PL 3520/2019, id 20145, apresentado em 2000-11-10). Em 2018–2022 eram
+    exatamente as 165 PL/PLP que faltavam no banco (2026-12-07). A situação vem
+    de `ultimoStatus_descricaoSituacao` (a lista da API não traz; o arquivo traz).
+    """
+    def _v(campo: str):
+        v = (linha.get(campo) or "").strip()
+        return v or None
+    payload = {
+        "id": _v("id"),
+        "uri": _v("uri"),
+        "siglaTipo": _v("siglaTipo"),
+        "codTipo": _v("codTipo"),
+        "numero": _v("numero"),
+        "ano": _v("ano"),
+        "ementa": _v("ementa"),
+        "dataApresentacao": _v("dataApresentacao"),
+    }
+    situacao = _v("ultimoStatus_descricaoSituacao")
+    if situacao:
+        payload["statusProposicao"] = {"descricaoSituacao": situacao}
+    return payload
+
+
 # Verificadores extras específicos das proposições.
 
 def _numero_ano_positivos(registro: dict) -> Violacao | None:

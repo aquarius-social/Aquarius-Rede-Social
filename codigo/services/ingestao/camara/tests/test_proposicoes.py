@@ -417,3 +417,37 @@ class TestRodadaCompleta(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestPayloadDoArquivo(unittest.TestCase):
+    """Proposição renumerada: número de 2019, apresentação em 2000 — a coleta por
+    janela de data nunca a vê; o arquivo anual sim (2026-12-07)."""
+
+    LINHA = {"id": "20145", "uri": "https://dadosabertos.camara.leg.br/api/v2/proposicoes/20145",
+             "siglaTipo": "PL", "numero": "3520", "ano": "2019", "codTipo": "139",
+             "ementa": "Institui o Conselho de Gestão Fiscal;\ne dispõe sobre sua composição.",
+             "dataApresentacao": "2000-11-10T00:00:00",
+             "ultimoStatus_descricaoSituacao": "Aguardando Apreciação pelo Senado Federal"}
+
+    def test_renumerada_passa_no_portao_com_ano_do_numero(self):
+        from camara.proposicoes import FONTE, payload_do_arquivo, processar_para_prata
+        r = processar_para_prata([RegistroBronze.de(FONTE, "arq", payload_do_arquivo(self.LINHA))])
+        self.assertEqual(len(r.quarentena), 0)
+        [p] = r.aprovados
+        self.assertEqual((p["id_fonte"], p["tipo"], p["numero"], p["ano"]), ("20145", "PL", 3520, 2019))
+        self.assertEqual(p["identificador"], "PL 3520/2019")
+        self.assertEqual(p["data_apresentacao"], "2000-11-10T00:00:00")
+        self.assertEqual(p["situacao"], "Aguardando Apreciação pelo Senado Federal")
+        self.assertNotIn(";", p["ementa"])
+
+    def test_linha_sem_ementa_vai_para_quarentena(self):
+        from camara.proposicoes import FONTE, payload_do_arquivo, processar_para_prata
+        linha = dict(self.LINHA, ementa="  ")
+        r = processar_para_prata([RegistroBronze.de(FONTE, "arq", payload_do_arquivo(linha))])
+        self.assertEqual(len(r.aprovados), 0)
+        self.assertEqual(len(r.quarentena), 1)
+
+    def test_sem_situacao_no_arquivo_nao_inventa(self):
+        from camara.proposicoes import payload_do_arquivo
+        self.assertNotIn("statusProposicao",
+                         payload_do_arquivo(dict(self.LINHA, ultimoStatus_descricaoSituacao="")))
