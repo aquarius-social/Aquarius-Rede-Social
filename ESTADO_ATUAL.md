@@ -20,7 +20,12 @@ efeito das cópias idênticas que o arquivo repete). Três causas corrigidas:
    `(perfil, ano, cod_documento, parcela, variante)` — 0052/0053, PR #56.
 3. **Perfis-sombra** (42, criados por slug nome+id quando a fonte muda o nome): causa
    fechada no PR #52 (upsert por `id_externo` antes do slug); 0049 apagou 36.448 despesas
-   que tinham cópia exata no perfil verdadeiro (R$ 48,9 mi).
+   que tinham cópia exata no perfil verdadeiro (R$ 48,9 mi). **0054 (2026-12-07) fundiu
+   os 42 no verdadeiro e os apagou:** despesas restantes apagadas (14.932, R$ 13,35 mi — o
+   verdadeiro já tinha o arquivo daqueles meses); movidos 25.382 votos, 5.883 presenças,
+   2.054 discursos, 955 autorias, 760 emendas, 534 órgãos, 61 vínculos, 12 id_externo;
+   descartados os que o verdadeiro já tinha (116 votos, 168 órgãos, 102 vínculos).
+   Conferido: 0 sombras, 0 vínculos sobrepostos nos 39 deputados.
 Podadas 37.803 linhas obsoletas (2019–2025), depois a recarga com a chave de ano: 0 obsoletas.
 2018 e 2026 recarregados com a chave nova (ensaio) em 2026-12-06.
 
@@ -30,9 +35,6 @@ saíram da fonte). 0 recusadas, 0 senadores sem perfil. Relatório relê o banco
 reparo (PR #55).
 
 **Pendente:**
-- **Perfis-sombra, 2ª rodada:** 14.932 despesas sem cópia (R$ 13,35 mi, as "linhas de
-  deputados fora do arquivo" de cada ano) + votos, vínculos, discursos e emendas dos 42
-  perfis → mover para o perfil verdadeiro e apagar o sombra. Mostrar a lista antes.
 - Resíduo de PLs 2018–2022 (<2%); recoleta de matérias/tramitações do Senado.
 - Ações do usuário: revogar PAT, girar a service key do Supabase, deploy Prometeus.
 
