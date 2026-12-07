@@ -106,9 +106,9 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
                .eq("casa_origem", "camara").in_("id_na_fonte", ids[i:i + 200]).execute())
         no_banco |= {x["id_na_fonte"] for x in res.data or []}
     faltam = [r for r in linhas if r["id"] not in no_banco]
-    if reparar:
-        out.append(_enriquecer_do_arquivo(raw, ano, linhas))
     if not faltam:
+        if reparar:
+            out.append(_enriquecer_do_arquivo(raw, ano, linhas))
         return out
     antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
     out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
@@ -126,6 +126,8 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         motivos = Counter(v.dimensao for _, v in prata.quarentena)
         out.append(f"- **reparo proposições:** {n} gravadas do arquivo anual; "
                    f"{len(prata.quarentena)} recusadas no portão {dict(motivos) or ''}")
+        # depois de gravar: as recém-repostas também precisam de tema/inteiro teor
+        out.append(_enriquecer_do_arquivo(raw, ano, linhas))
     return out
 
 
