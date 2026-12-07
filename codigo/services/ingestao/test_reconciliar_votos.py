@@ -1,0 +1,48 @@
+"""Reconciliação de votações/votos da Câmara — funções puras (sem rede)."""
+
+import unittest
+from collections import Counter
+
+from run_reconciliar import comparar_votos, contar_votos_arquivo, sobras
+
+
+class TestContarVotosArquivo(unittest.TestCase):
+    def test_conta_um_por_deputado_e_ignora_linha_repetida(self):
+        linhas = [
+            {"idVotacao": "1-1", "deputado_id": "10"},
+            {"idVotacao": "1-1", "deputado_id": "11"},
+            {"idVotacao": "1-1", "deputado_id": "10"},   # repetida no arquivo
+            {"idVotacao": "2-1", "deputado_id": "10"},
+        ]
+        self.assertEqual(contar_votos_arquivo(linhas), Counter({"1-1": 2, "2-1": 1}))
+
+    def test_recusa_linha_sem_votacao_ou_sem_deputado(self):
+        linhas = [{"idVotacao": "", "deputado_id": "10"},
+                  {"idVotacao": "1-1", "deputado_id": None}]
+        self.assertEqual(contar_votos_arquivo(linhas), Counter())
+
+
+class TestCompararVotos(unittest.TestCase):
+    def test_classifica_sem_votos_a_menos_a_mais(self):
+        fonte = Counter({"a": 500, "b": 500, "c": 500, "d": 500})
+        banco = Counter({"b": 498, "c": 501, "d": 500})
+        r = comparar_votos(fonte, banco)
+        self.assertEqual(r["sem_votos"], [("a", 500, 0)])
+        self.assertEqual(r["a_menos"], [("b", 500, 498)])
+        self.assertEqual(r["a_mais"], [("c", 500, 501)])
+
+    def test_tudo_igual_nao_aponta_nada(self):
+        r = comparar_votos(Counter({"a": 3}), Counter({"a": 3}))
+        self.assertEqual(r, {"sem_votos": [], "a_menos": [], "a_mais": []})
+
+
+class TestSobras(unittest.TestCase):
+    def test_lista_so_o_que_o_banco_tem_e_o_arquivo_nao(self):
+        self.assertEqual(sobras({"1", "2"}, {"2", "3", "0"}), ["0", "3"])
+
+    def test_banco_contido_no_arquivo_nao_sobra(self):
+        self.assertEqual(sobras({"1", "2"}, {"1"}), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
