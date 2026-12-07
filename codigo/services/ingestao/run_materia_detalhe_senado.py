@@ -6,7 +6,7 @@ A pesquisa-lista de matérias não traz situação nem indexação; elas vivem e
 `/materia/{codigo}` (tema = IndexacaoMateria) e `/materia/situacaoatual/{codigo}`
 (situacao = DescricaoSituacao). Duas chamadas por matéria (a API do Senado não
 sofre o throttle da Câmara). Fatiável por ano (`AQUARIUS_PROP_ANO`), RESUMÍVEL
-(pula matéria que já tem `situacao`), ISOLADO por matéria, IDEMPOTENTE.
+(pula matéria que já tem `situacao`; `AQUARIUS_PROP_FORCAR=1` regrava), ISOLADO por matéria, IDEMPOTENTE.
 """
 
 from __future__ import annotations
@@ -44,6 +44,9 @@ def main() -> None:
     key = os.environ["SUPABASE_SERVICE_KEY"]
     ano = int(os.environ["AQUARIUS_PROP_ANO"]) if os.environ.get("AQUARIUS_PROP_ANO") else None
     limite = int(os.environ["AQUARIUS_PROP_LIMITE"]) if os.environ.get("AQUARIUS_PROP_LIMITE") else None
+    # FORÇAR: não pula quem já tem situação — regrava os campos do detalhe (recoleta
+    # pós-0044: sobrescrever o que esteve exposto a escrita).
+    forcar = os.environ.get("AQUARIUS_PROP_FORCAR") == "1"
 
     from supabase import create_client
     raw = create_client(url, key)
@@ -59,7 +62,7 @@ def main() -> None:
     for i, m in enumerate(mats):
         if limite is not None and (feitas + puladas + vazias + falhas) >= limite:
             break
-        if m.get("situacao"):
+        if m.get("situacao") and not forcar:
             puladas += 1
             continue
         cod = m["id_na_fonte"]
