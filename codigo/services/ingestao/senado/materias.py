@@ -149,15 +149,38 @@ def _achar_primeiro(obj: Any, chave: str) -> str | None:
     return None
 
 
-def extrair_enriquecimento_materia(detalhe: dict, situacao_atual: dict) -> dict:
+def situacao_do_processo(processo: dict) -> str | None:
+    """Situação vigente pelo `/processo/{idProcesso}` (substituto oficial de
+    `/materia/situacaoatual`, desativado em 2026-02-01). Para matéria ARQUIVADA o
+    endpoint antigo devolve só o local administrativo, sem `DescricaoSituacao`;
+    o novo traz a lista `autuacoes[].situacoes[]` com início/fim. Vigente = a
+    aberta (`fim` vazio) mais recente; se todas fechadas, a de início mais
+    recente (a última conhecida). Sem situação nenhuma → None (§1)."""
+    todas = [s for a in (processo or {}).get("autuacoes") or []
+             for s in (a.get("situacoes") or [])
+             if s.get("descricao") and s.get("inicio")]
+    if not todas:
+        return None
+    abertas = [s for s in todas if not s.get("fim")]
+    escolha = max(abertas or todas, key=lambda s: s["inicio"])
+    return escolha["descricao"]
+
+
+def extrair_enriquecimento_materia(detalhe: dict, situacao_atual: dict,
+                                   processo: dict | None = None) -> dict:
     """Do DETALHE (`/materia/{codigo}`) e da SITUAÇÃO ATUAL
     (`/materia/situacaoatual/{codigo}`), os campos que a pesquisa-lista não traz:
     `situacao` (`DescricaoSituacao`) e `tema` (`IndexacaoMateria`). Ausente vira
-    None (§1). Espelha o enriquecimento de proposição da Câmara, `casa='senado'`."""
+    None (§1). Sem `DescricaoSituacao` (matéria arquivada), cai para o
+    `processo` (`/processo/{idProcesso}`), se dado. Espelha o enriquecimento de
+    proposição da Câmara, `casa='senado'`."""
     mat = (detalhe.get("DetalheMateria") or {}).get("Materia") or {}
     db = mat.get("DadosBasicosMateria") or {}
+    situacao = _achar_primeiro(situacao_atual, "DescricaoSituacao")
+    if not situacao and processo:
+        situacao = situacao_do_processo(processo)
     return {
-        "situacao": _achar_primeiro(situacao_atual, "DescricaoSituacao"),
+        "situacao": situacao,
         "tema": _limpar_texto_livre(db.get("IndexacaoMateria")),
     }
 

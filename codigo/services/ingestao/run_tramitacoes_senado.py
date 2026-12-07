@@ -9,7 +9,7 @@ depois busca a tramitação. Duas chamadas por matéria — robusto (o detalhe s
 resolve, ao contrário da pesquisa por data, que tem lacunas de janela/cap).
 
 Mesmas disciplinas do runner da Câmara: FATIÁVEL por ano (`AQUARIUS_TRAM_ANO`),
-RESUMÍVEL (pula matéria que já tem tramitação), ISOLADO por matéria (uma que
+RESUMÍVEL (pula matéria que já tem tramitação; `AQUARIUS_TRAM_FORCAR=1` regrava), ISOLADO por matéria (uma que
 falha é pulada) e IDEMPOTENTE (upsert por proposicao_id,sequencia). Reusa
 `rodada_tramitacoes_senado` e `salvar_tramitacoes` (casa='senado').
 
@@ -92,6 +92,10 @@ def main() -> None:
     ano = int(ano_env) if ano_env else None
     limite_env = os.environ.get("AQUARIUS_TRAM_LIMITE")
     limite = int(limite_env) if limite_env else None
+    # FORÇAR: não pula quem já tem tramitação — regrava da fonte (upsert por
+    # proposicao_id,sequencia). Para a recoleta pós-0044, que precisa SOBRESCREVER
+    # o que esteve exposto a escrita, não só completar buracos.
+    forcar = os.environ.get("AQUARIUS_TRAM_FORCAR") == "1"
 
     from supabase import create_client
     raw = create_client(url, key)
@@ -101,14 +105,15 @@ def main() -> None:
 
     mats = _materias_senado(raw, ano)
     alvo = f"ano {ano}" if ano else "TODAS"
-    print(f"=== TRAMITAÇÕES SENADO ({alvo}) — {len(mats)} matérias ===", flush=True)
+    print(f"=== TRAMITAÇÕES SENADO ({alvo}) — {len(mats)} matérias"
+          f"{' — FORÇAR (regrava tudo)' if forcar else ''} ===", flush=True)
 
     feitas = puladas = vazias = sem_proc = falhas = linhas_salvas = 0
     inicio = time.time()
 
     for i in range(0, len(mats), LOTE_LEITURA):
         lote = mats[i:i + LOTE_LEITURA]
-        ja = _ids_com_tramitacao(raw, [m["id"] for m in lote])
+        ja = set() if forcar else _ids_com_tramitacao(raw, [m["id"] for m in lote])
         for m in lote:
             if limite is not None and (feitas + puladas + vazias + sem_proc + falhas) >= limite:
                 break

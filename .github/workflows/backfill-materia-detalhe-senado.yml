@@ -11,6 +11,10 @@ on:
         description: 'Anos a rodar (array JSON). Padrão = 2018–2026.'
         type: string
         default: '["2018","2019","2020","2021","2022","2023","2024","2025","2026"]'
+      forcar:
+        description: 'Regravar também o que já existe (recoleta). Desligado = só completa o que falta.'
+        type: boolean
+        default: false
 
 concurrency:
   group: backfill-materia-detalhe-senado
@@ -42,6 +46,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_PROP_ANO: ${{ matrix.ano }}
+          AQUARIUS_PROP_FORCAR: ${{ github.event.inputs.forcar == 'true' && '1' || '0' }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then
             echo "::notice::Secrets ausentes — pulado (workflow segue verde)."
