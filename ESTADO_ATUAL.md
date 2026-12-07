@@ -5,7 +5,29 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-06.
+Atualização: 2026-12-07.
+
+## ✅ Proposições renumeradas e recoleta do Senado — 2026-12-07 (prevalece sobre os blocos abaixo)
+
+**Câmara — PLs renumerados (PRs #59/#60, 0055).** O coletor buscava por janela de
+`dataApresentacao` desde 2018, então proposição numerada em ≥2018 mas apresentada antes
+nunca entrava. A reconciliação mensal (`run_reconciliar.py` + `reconciliacao.yml`) agora
+compara por id com `proposicoes-{ano}.csv` e repõe as faltantes (sempre ligado:
+`AQUARIUS_RECONC_REPARAR_PROPOSICOES=1`), preenchendo tema/teor/situação do próprio
+arquivo. 195 inseridas (2018 8, 2019 97, 2020 12, 2021 11, 2022 37, 2023 12, 2024 6,
+2025 8, 2026 4), todas com autoria e tramitação. 0055 troca `proposicao_tema_idx` por
+índice em `md5(tema)` (tema longo estourava o limite de 2704 bytes do btree).
+
+**Senado — recoleta forçada 2018–2026 (PR #61).** Regravou da fonte tudo o que esteve
+exposto a escrita (achado de 0044): lista → detalhe forçado (`forcar=true`) → tramitações
+forçadas, 0 falhas em todos os jobs. Resultado: 13.028 matérias, **0 sem situação**
+(antes: 2018 877/877, 2026 216), 100% com tramitação (204.650 linhas, +~6,7 mil eventos
+novos), 25 sem tema (fonte sem indexação). Causa da situação nula: `/materia/situacaoatual`
+(desativado oficialmente em 2026-02-01) devolve só o local para matéria arquivada; o
+runner agora cai para `/processo/{idProcesso}` (`situacao_do_processo`). Modo
+`forcar` nos workflows de detalhe e tramitações do Senado.
+⚠️ Dívida: se o Senado desligar de fato o `situacaoatual`, migrar o detalhe inteiro para
+o `/processo`.
 
 ## ✅ Despesas e CEAPS fecham com a fonte — 2026-12-06 (prevalece sobre os blocos de 12-04)
 
@@ -35,7 +57,7 @@ saíram da fonte). 0 recusadas, 0 senadores sem perfil. Relatório relê o banco
 reparo (PR #55).
 
 **Pendente:**
-- Resíduo de PLs 2018–2022 (<2%); recoleta de matérias/tramitações do Senado.
+- ~~Resíduo de PLs 2018–2022; recoleta do Senado~~ — feitos em 2026-12-07 (bloco acima).
 - Ações do usuário: revogar PAT, girar a service key do Supabase, deploy Prometeus.
 
 
