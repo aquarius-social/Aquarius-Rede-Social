@@ -4,7 +4,9 @@ name: Reconciliação banco × fonte oficial
 # resumo do run. Pega o que a coleta incremental não vê: teto de páginas que
 # trunca, e a lista /votacoes da Câmara que omite dias inteiros na própria fonte
 # (achado 2026-12-04). `reparar` = busca e grava as votações que faltam e regrava
-# a CEAPS com o universo completo de senadores (nome → perfil).
+# a CEAPS com o universo completo de senadores (nome → perfil). Proposições que
+# faltam (renumeradas, apresentadas antes de 2018) são repostas SEMPRE, do próprio
+# arquivo anual (2026-12-07).
 # Roda aqui (e não no ambiente de dev) porque www.camara.leg.br e
 # www.senado.gov.br, de onde vêm as despesas, só são alcançáveis daqui.
 on:
@@ -23,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — só confere (sem reparo)
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; só repõe proposições faltantes
 
 concurrency:
   group: reconciliacao
@@ -56,4 +58,7 @@ jobs:
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
           AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
+          # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
+          # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
+          AQUARIUS_RECONC_REPARAR_PROPOSICOES: '1'
         run: python run_reconciliar.py

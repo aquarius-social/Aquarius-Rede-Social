@@ -7,7 +7,9 @@ na própria fonte (28/04/2021: 0 na lista, 197 no arquivo anual). Contar contra 
 arquivo anual é a única forma de ver isso — "ausência concluída de amostra".
 
 Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
-  proposicoes — contagem por tipo: arquivo `proposicoes-{ano}.csv` × banco.
+  proposicoes — contagem por tipo e por id: arquivo `proposicoes-{ano}.csv` × banco;
+                com reparar, grava as faltantes do próprio arquivo (renumeradas
+                apresentadas antes de 2018, que nenhuma janela de coleta vê).
   votacoes    — ids do arquivo `votacoes-{ano}.csv` × banco; com
                 `AQUARIUS_RECONC_REPARAR=1` busca o DETALHE (+ votos) das que
                 faltam e grava (upsert, idempotente).
@@ -16,7 +18,7 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
 
 Ano: `AQUARIUS_RECONC_ANO` (um por job, para rodar em matriz). Só leitura,
-exceto o reparo de votações. Escreve o resumo em $GITHUB_STEP_SUMMARY se houver.
+exceto os reparos. Escreve o resumo em $GITHUB_STEP_SUMMARY se houver.
 """
 
 from __future__ import annotations
@@ -77,17 +79,51 @@ def _contar(raw, tabela: str, **filtros) -> int:
 
 # -----------------------------------------------------------------------------
 
-def proposicoes(raw, ano: int, tmp: str) -> list[str]:
-    arq = _baixar(URL_PROP.format(ano=ano), f"{tmp}/prop.csv")
+def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
+    """Contagem por tipo E por id. A coleta busca por janela de `dataApresentacao`
+    a partir de 2018; proposição numerada em `ano` mas apresentada antes (renumerada,
+    ex.: PL 3520/2019 apresentado em 2000) nunca entra em janela nenhuma — eram as
+    165 PL/PLP faltantes de 2018–2022. Com `reparar`, grava as faltantes a partir
+    do próprio arquivo, pelo mesmo portão da coleta."""
+    url = URL_PROP.format(ano=ano)
+    arq = _baixar(url, f"{tmp}/prop.csv")
+    linhas: list[dict] = []
     fonte: Counter = Counter()
     with open(arq, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f, delimiter=";"):
             if r.get("siglaTipo") in TIPOS_FONTE and r.get("ano") == str(ano):
                 fonte[TIPOS_FONTE[r["siglaTipo"]]] += 1
+                linhas.append(r)
     out = []
     for tipo in sorted(set(TIPOS_FONTE.values())):
         banco = _contar(raw, "proposicao", casa_origem="camara", ano=ano, tipo=tipo)
         out.append(_linha(f"proposição {tipo}", fonte[tipo], banco))
+
+    ids = [r["id"] for r in linhas]
+    no_banco: set[str] = set()
+    for i in range(0, len(ids), 200):
+        res = (raw.table("proposicao").select("id_na_fonte")
+               .eq("casa_origem", "camara").in_("id_na_fonte", ids[i:i + 200]).execute())
+        no_banco |= {x["id_na_fonte"] for x in res.data or []}
+    faltam = [r for r in linhas if r["id"] not in no_banco]
+    if not faltam:
+        return out
+    antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
+    out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
+               f"toda janela de coleta); ex.: " + ", ".join(
+                   f"{r['siglaTipo']} {r['numero']}/{r['ano']} (id {r['id']}, apres. "
+                   f"{(r.get('dataApresentacao') or '?')[:10]})" for r in faltam[:5]))
+    if reparar:
+        from camara.proposicoes import FONTE, payload_do_arquivo, processar_para_prata
+        from persistencia.repositorio import salvar_bronze, salvar_proposicoes
+        from pipeline.camadas import RegistroBronze
+        bronze = [RegistroBronze.de(FONTE, url, payload_do_arquivo(r)) for r in faltam]
+        prata = processar_para_prata(bronze)
+        salvar_bronze(banco_sb, bronze)
+        n = salvar_proposicoes(banco_sb, prata.aprovados)
+        motivos = Counter(v.dimensao for _, v in prata.quarentena)
+        out.append(f"- **reparo proposições:** {n} gravadas do arquivo anual; "
+                   f"{len(prata.quarentena)} recusadas no portão {dict(motivos) or ''}")
     return out
 
 
@@ -238,13 +274,16 @@ def main() -> None:
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
     partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
+    # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
+    # portão) — reparo seguro o bastante para a rodada mensal agendada.
+    reparar_prop = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_PROPOSICOES") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
         for parte in (p.strip() for p in partes if p.strip()):
             try:
                 if parte == "proposicoes":
-                    saida += proposicoes(raw, ano, tmp)
+                    saida += proposicoes(raw, BancoSupabase(raw), ano, tmp, reparar_prop)
                 elif parte == "votacoes":
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "despesas":
