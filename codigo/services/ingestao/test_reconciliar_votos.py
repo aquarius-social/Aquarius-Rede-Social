@@ -3,7 +3,8 @@
 import unittest
 from collections import Counter
 
-from run_reconciliar import comparar_votos, contar_votos_arquivo, sobras
+from run_reconciliar import (
+    _norm_ts, comparar_votos, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
 class TestContarVotosArquivo(unittest.TestCase):
@@ -42,6 +43,21 @@ class TestSobras(unittest.TestCase):
 
     def test_banco_contido_no_arquivo_nao_sobra(self):
         self.assertEqual(sobras({"1", "2"}, {"1"}), [])
+
+
+class TestDataHoraDivergente(unittest.TestCase):
+    def test_normaliza_formatos(self):
+        self.assertEqual(_norm_ts("2020-11-17 14:11:47+00"), "2020-11-17T14:11:47")
+        self.assertEqual(_norm_ts("2019-02-20"), "2019-02-20T00:00:00")
+
+    def test_igual_nao_diverge(self):
+        self.assertFalse(data_hora_divergente("2020-02-04 19:39:25+00", "2020-02-04T19:39:25"))
+
+    def test_lancamento_tardio_diverge(self):
+        self.assertTrue(data_hora_divergente("2020-11-17 14:11:47+00", "2019-02-20T00:00:00"))
+
+    def test_sem_esperado_nao_aponta(self):
+        self.assertFalse(data_hora_divergente("2020-11-17 14:11:47+00", None))
 
 
 if __name__ == "__main__":

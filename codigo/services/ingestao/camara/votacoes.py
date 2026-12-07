@@ -332,13 +332,42 @@ def transformar_votacao(payload: dict) -> dict:
     return reg
 
 
+# Sessão que passa da meia-noite registra o voto no dia seguinte, de madrugada —
+# aí o registro É a hora do fato. Conferido nos arquivos 2018–2026: dos registros
+# com +1 dia, 308 caem entre 00h e 03h (madrugada da sessão).
+_HORA_LIMITE_MADRUGADA = 4
+
+
+def data_hora_do_fato(data: str | None, registro: str | None) -> str | None:
+    """Momento da VOTAÇÃO, não do lançamento no sistema (princípio 6: o fato vale
+    na data em que ocorreu). `dataHoraRegistro` é a hora real quando cai no mesmo
+    dia de `data` (ou na madrugada seguinte, sessão após a meia-noite). Quando é
+    posterior — a Mesa, a CMO e comissões lançam votos semanas ou anos depois
+    (ex.: 2191509-29, votada em 2019-02-20, registrada em 2020-11-17; ~1,7 mil
+    casos em 2018–2026) — vale `data`, sem hora (a fonte não a dá)."""
+    if not registro:
+        return data
+    if not data:
+        return registro
+    try:
+        dias = (date.fromisoformat(registro[:10]) - date.fromisoformat(data[:10])).days
+    except ValueError:
+        return registro
+    if dias == 0:
+        return registro
+    hora = registro[11:13]
+    if dias == 1 and hora.isdigit() and int(hora) < _HORA_LIMITE_MADRUGADA:
+        return registro
+    return f"{data[:10]}T00:00:00"
+
+
 def _transformar_votacao_bruta(payload: dict) -> dict:
     aprov = _num(payload.get("aprovacao"))
     return {
         "id_fonte": str(payload["id"]),
         "casa": "camara",
         "titulo": (payload.get("descricao") or "").strip() or None,
-        "data_hora": payload.get("dataHoraRegistro") or payload.get("data"),
+        "data_hora": data_hora_do_fato(payload.get("data"), payload.get("dataHoraRegistro")),
         "resultado": _resultado(payload),
         # Placar: a API NÃO o devolve estruturado — vive no texto da `descricao`,
         # em formatos distintos entre plenário e comissão (Metodologia §10). É

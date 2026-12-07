@@ -179,18 +179,35 @@ def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
 
 def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
     arq = _baixar(URL_VOT.format(ano=ano), f"{tmp}/vot.csv")
+    from camara.votacoes import data_hora_do_fato
     with open(arq, encoding="utf-8-sig") as f:
-        ids = [r["id"] for r in csv.DictReader(f, delimiter=";") if r.get("id")]
+        linhas = [r for r in csv.DictReader(f, delimiter=";") if r.get("id")]
+    ids = [r["id"] for r in linhas]
+    esperado = {r["id"]: data_hora_do_fato(r.get("data"), r.get("dataHoraRegistro"))
+                for r in linhas}
     no_banco: set[str] = set()
+    datas_erradas: list[tuple[str, str, str]] = []
     for i in range(0, len(ids), 200):
         lote = ids[i:i + 200]
-        res = (raw.table("votacao").select("id_na_fonte")
+        res = (raw.table("votacao").select("id_na_fonte,data_hora")
                .eq("casa", "camara").in_("id_na_fonte", lote).execute())
-        no_banco |= {x["id_na_fonte"] for x in res.data or []}
+        for x in res.data or []:
+            no_banco.add(x["id_na_fonte"])
+            if data_hora_divergente(x.get("data_hora"), esperado.get(x["id_na_fonte"])):
+                datas_erradas.append((x["id_na_fonte"], x["data_hora"],
+                                      esperado[x["id_na_fonte"]]))
     faltam = [v for v in ids if v not in no_banco]
     out = [_linha("votação (ids do arquivo no banco)", len(ids), len(no_banco))]
     if faltam:
         out.append(f"- faltavam {len(faltam)}; ex.: {', '.join(faltam[:5])}")
+    if datas_erradas:
+        ex = ", ".join(f"{v} ({b[:10]}→{e[:10]})" for v, b, e in datas_erradas[:5])
+        out.append(f"- ⚠️ {len(datas_erradas)} com data do LANÇAMENTO, não da votação; ex.: {ex}")
+        if reparar:
+            for v, _, e in datas_erradas:
+                (raw.table("votacao").update({"data_hora": f"{_norm_ts(e)}+00:00"})
+                 .eq("casa", "camara").eq("id_na_fonte", v).execute())
+            out.append(f"- **reparo:** {len(datas_erradas)} datas corrigidas para a da votação")
     so_banco = sobras(set(ids), set(_ids_votacao_banco_no_ano(raw, ano)))
     if so_banco:
         out.append(f"- ⚠️ sobram {len(so_banco)} no banco (data em {ano}, fora do arquivo); "
@@ -201,14 +218,15 @@ def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
 
 
 def _ids_votacao_banco_no_ano(raw, ano: int) -> dict[str, str]:
-    """{id_na_fonte: uuid} das votações da Câmara com data no ano (horário de
-    Brasília — o arquivo anual usa a data local). Pagina por keyset."""
+    """{id_na_fonte: uuid} das votações da Câmara com data no ano. O banco guarda
+    a hora LOCAL da fonte (Brasília) no campo timestamptz como se fosse UTC —
+    convenção de toda a base —, então o corte de ano é em +00:00. Pagina por keyset."""
     out: dict[str, str] = {}
     ultimo = None
     while True:
         q = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "camara")
-             .gte("data_hora", f"{ano}-01-01T00:00:00-03:00")
-             .lt("data_hora", f"{ano + 1}-01-01T00:00:00-03:00")
+             .gte("data_hora", f"{ano}-01-01T00:00:00+00:00")
+             .lt("data_hora", f"{ano + 1}-01-01T00:00:00+00:00")
              .order("id").limit(1000))
         if ultimo is not None:
             q = q.gt("id", ultimo)
@@ -218,6 +236,19 @@ def _ids_votacao_banco_no_ano(raw, ano: int) -> dict[str, str]:
         if len(linhas) < 1000:
             return out
         ultimo = linhas[-1]["id"]
+
+
+def _norm_ts(v: str | None) -> str:
+    """'2020-11-17 14:11:47+00' / '2019-02-20' → '2020-11-17T14:11:47' / '2019-02-20T00:00:00'."""
+    t = (v or "").replace(" ", "T")[:19]
+    return t + "T00:00:00"[len(t) - 10:] if len(t) < 19 else t
+
+
+def data_hora_divergente(banco: str | None, esperado: str | None) -> bool:
+    """O banco guarda a hora local como UTC; compara só os 19 caracteres."""
+    if not esperado:
+        return False
+    return _norm_ts(banco) != _norm_ts(esperado)
 
 
 def sobras(ids_fonte: set[str], ids_banco: set[str]) -> list[str]:
