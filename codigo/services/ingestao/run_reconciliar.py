@@ -106,6 +106,8 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
                .eq("casa_origem", "camara").in_("id_na_fonte", ids[i:i + 200]).execute())
         no_banco |= {x["id_na_fonte"] for x in res.data or []}
     faltam = [r for r in linhas if r["id"] not in no_banco]
+    if reparar:
+        out.append(_enriquecer_do_arquivo(raw, ano, linhas))
     if not faltam:
         return out
     antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
@@ -125,6 +127,41 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         out.append(f"- **reparo proposições:** {n} gravadas do arquivo anual; "
                    f"{len(prata.quarentena)} recusadas no portão {dict(motivos) or ''}")
     return out
+
+
+def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
+    """Preenche `tema` e `inteiro_teor_url` (e `situacao`, se vazia) das proposições
+    do ano que estão SEM tema e SEM inteiro teor, a partir do arquivo anual. Na
+    coleta normal esses campos vêm do detalhe, mas o run_proposicao_detalhe pula
+    quem já tem situação — caso das repostas pelo arquivo. Só preenche campo vazio;
+    nunca sobrescreve."""
+    from camara.proposicoes import enriquecimento_do_arquivo
+    vazias = []
+    inicio = 0
+    while True:
+        lote = (raw.table("proposicao").select("id,id_na_fonte,situacao")
+                .eq("casa_origem", "camara").eq("ano", ano)
+                .is_("tema", "null").is_("inteiro_teor_url", "null")
+                .range(inicio, inicio + 999).execute().data or [])
+        vazias.extend(lote)
+        if len(lote) < 1000:
+            break
+        inicio += 1000
+    por_id = {r["id"]: r for r in linhas}
+    feitas = 0
+    for v in vazias:
+        r = por_id.get(v["id_na_fonte"])
+        if r is None:
+            continue
+        enr = enriquecimento_do_arquivo(r)
+        if v.get("situacao"):
+            enr.pop("situacao")
+        enr = {k: x for k, x in enr.items() if x}
+        if enr:
+            raw.table("proposicao").update(enr).eq("id", v["id"]).execute()
+            feitas += 1
+    return (f"- tema/inteiro teor do arquivo: {feitas} de {len(vazias)} proposições "
+            f"sem os dois preenchidas")
 
 
 def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:

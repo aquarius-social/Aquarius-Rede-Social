@@ -271,6 +271,22 @@ def payload_do_arquivo(linha: dict) -> dict:
     return payload
 
 
+def enriquecimento_do_arquivo(linha: dict) -> dict:
+    """Linha do arquivo anual → os campos que, na coleta normal, vêm do DETALHE
+    (`situacao`, `tema`, `inteiro_teor_url`). O arquivo já os traz; sem isto a
+    proposição reposta pelo arquivo ficava com `situacao` preenchida — e o
+    run_proposicao_detalhe, que pula quem tem situação, nunca completava tema e
+    inteiro teor."""
+    def _v(campo: str):
+        v = (linha.get(campo) or "").strip()
+        return v or None
+    det = {"keywords": _v("keywords"), "urlInteiroTeor": _v("urlInteiroTeor")}
+    situacao = _v("ultimoStatus_descricaoSituacao")
+    if situacao:
+        det["statusProposicao"] = {"descricaoSituacao": situacao}
+    return extrair_enriquecimento_proposicao(det)
+
+
 # Verificadores extras específicos das proposições.
 
 def _numero_ano_positivos(registro: dict) -> Violacao | None:
