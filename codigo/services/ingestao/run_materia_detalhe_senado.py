@@ -16,11 +16,15 @@ import time
 import traceback
 
 from env_local import carregar_env
-from senado.materias import extrair_enriquecimento_materia
+from senado.materias import _achar_primeiro, extrair_enriquecimento_materia
 from pipeline.coletor import PoliticaRetry, obter_com_retry
 from pipeline.http import ClienteHttpUrllib
 
 BASE = "https://legis.senado.leg.br/dadosabertos"
+
+
+def _tem_situacao(sit) -> bool:
+    return bool(_achar_primeiro(sit or {}, "DescricaoSituacao"))
 
 
 def _materias(raw, ano: int | None) -> list[dict]:
@@ -69,7 +73,14 @@ def main() -> None:
         try:
             det = obter_com_retry(http, f"{BASE}/materia/{cod}", politica=politica)
             sit = obter_com_retry(http, f"{BASE}/materia/situacaoatual/{cod}", politica=politica)
-            enr = extrair_enriquecimento_materia(det or {}, sit or {})
+            proc = None
+            if not _tem_situacao(sit):
+                # Arquivada: o endpoint antigo (desativado em 2026-02-01) não traz
+                # DescricaoSituacao; o substituto /processo/{idProcesso} traz.
+                idp = _achar_primeiro(det or {}, "IdentificacaoProcesso")
+                if idp:
+                    proc = obter_com_retry(http, f"{BASE}/processo/{idp}", politica=politica)
+            enr = extrair_enriquecimento_materia(det or {}, sit or {}, proc)
             if not any(enr.values()):
                 vazias += 1
                 continue

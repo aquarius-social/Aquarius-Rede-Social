@@ -11,6 +11,7 @@ from pipeline.camadas import RegistroBronze
 from senado.materias import (
     _aaaammdd,
     extrair_enriquecimento_materia,
+    situacao_do_processo,
     processar_materias_para_prata,
     rodada_materias,
     transformar_materia,
@@ -34,6 +35,36 @@ class TestEnriquecimentoMateria(unittest.TestCase):
     def test_ausente_vira_none(self):  # §1
         e = extrair_enriquecimento_materia({}, {})
         self.assertEqual(e, {"situacao": None, "tema": None})
+
+    # Forma real de /processo/7354152 (PLS 7/2018), conferida em 2026-12-07:
+    # situacaoatual devolvia só o local (COARQ), sem DescricaoSituacao.
+    PROC = {"autuacoes": [{"situacoes": [
+        {"descricao": "AGUARDANDO RECEBIMENTO DE EMENDAS", "inicio": "2018-02-05", "fim": "2018-02-19"},
+        {"descricao": "ARQUIVADA AO FINAL DA LEGISLATURA", "inicio": "2022-12-22", "fim": "2024-07-11"},
+        {"descricao": "AUDIÊNCIA PÚBLICA", "inicio": "2019-04-24", "fim": "2022-12-22"},
+    ]}]}
+
+    def test_arquivada_cai_para_o_processo(self):
+        sit = {"SituacaoAtualMateria": {"Materias": {"Materia": [{"SituacaoAtual": {
+            "Autuacoes": {"Autuacao": [{"LocalAdministrativo": {"SiglaLocal": "COARQ"}}]}}}]}}}
+        e = extrair_enriquecimento_materia({}, sit, self.PROC)
+        self.assertEqual(e["situacao"], "ARQUIVADA AO FINAL DA LEGISLATURA")
+
+    def test_endpoint_antigo_com_situacao_tem_precedencia(self):
+        sit = {"x": {"DescricaoSituacao": "PRONTA PARA A PAUTA"}}
+        e = extrair_enriquecimento_materia({}, sit, self.PROC)
+        self.assertEqual(e["situacao"], "PRONTA PARA A PAUTA")
+
+    def test_situacao_aberta_vence_fechada_mais_recente(self):
+        proc = {"autuacoes": [{"situacoes": [
+            {"descricao": "MATÉRIA COM A RELATORIA", "inicio": "2020-01-01", "fim": None},
+            {"descricao": "FECHADA DEPOIS", "inicio": "2021-01-01", "fim": "2021-02-01"}]}]}
+        self.assertEqual(situacao_do_processo(proc), "MATÉRIA COM A RELATORIA")
+
+    def test_processo_sem_situacao_recusa_vira_none(self):  # §1
+        self.assertIsNone(situacao_do_processo({"autuacoes": [{"situacoes": []}]}))
+        self.assertIsNone(situacao_do_processo({}))
+        self.assertIsNone(situacao_do_processo({"autuacoes": [{"situacoes": [{"descricao": None, "inicio": "2020-01-01"}]}]}))
 
 
 class _Resp:
