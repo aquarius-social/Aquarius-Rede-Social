@@ -149,6 +149,7 @@ def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
         inicio += 1000
     por_id = {r["id"]: r for r in linhas}
     feitas = 0
+    falhas: list[str] = []
     for v in vazias:
         r = por_id.get(v["id_na_fonte"])
         if r is None:
@@ -158,10 +159,16 @@ def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
             enr.pop("situacao")
         enr = {k: x for k, x in enr.items() if x}
         if enr:
-            raw.table("proposicao").update(enr).eq("id", v["id"]).execute()
-            feitas += 1
-    return (f"- tema/inteiro teor do arquivo: {feitas} de {len(vazias)} proposições "
-            f"sem os dois preenchidas")
+            try:
+                raw.table("proposicao").update(enr).eq("id", v["id"]).execute()
+                feitas += 1
+            except Exception as e:  # noqa: BLE001 — uma linha não derruba o ano
+                falhas.append(f"{v['id_na_fonte']}: {type(e).__name__}")
+    txt = (f"- tema/inteiro teor do arquivo: {feitas} de {len(vazias)} proposições "
+           f"sem os dois preenchidas")
+    if falhas:
+        txt += f" · ⚠️ {len(falhas)} falharam (ex.: {', '.join(falhas[:3])})"
+    return txt
 
 
 def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
