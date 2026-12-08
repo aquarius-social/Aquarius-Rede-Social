@@ -436,6 +436,10 @@ def _secreta(payload: dict) -> bool | None:
     return None  # não declarado — leitura humana decide
 
 
+_SINAIS_NOMINAL_FORTE = ("verificação de votação", "verificacao de votacao",
+                         "processo nominal")
+
+
 def _nominal(payload: dict) -> bool | None:
     """Infere se a votação é nominal (produz votos individuais).
 
@@ -450,6 +454,12 @@ def _nominal(payload: dict) -> bool | None:
     apenas votação DECLARADA como não nominal recusa nominais.
     """
     desc = (payload.get("descricao") or "").lower()
+    # Verificação de votação: a simbólica foi contestada e refeita no painel — a
+    # descrição CITA a simbólica, mas a votação registrada é a nominal (ex.:
+    # 484645-92, "...em votação simbólica, proclamado... Passou-se à votação pelo
+    # processo nominal", 19 votos na fonte). Sinal forte; vence a menção.
+    if any(s in desc for s in _SINAIS_NOMINAL_FORTE):
+        return True
     if "simbólic" in desc or "simbolic" in desc or "por acordo" in desc:
         return False
     if "nominal" in desc:

@@ -173,6 +173,20 @@ class TestTransformacaoVotacao(unittest.TestCase):
         p = transformar_votacao(_votacao_fonte(descricao="Votacao Simbolica"))
         self.assertFalse(p["nominal"])
 
+    def test_verificacao_de_simbolica_e_nominal(self):
+        # Caso real 484645-92 (2021): cita a simbólica, mas foi refeita no painel.
+        p = transformar_votacao(_votacao_fonte(descricao=(
+            "Verificação de votação conjunta do Requerimento de Retirada de Pauta, "
+            "em razão do resultado, em votação simbólica, proclamado pelo Presidente: "
+            "\"Rejeitado o Requerimento\". Passou-se à votação pelo processo nominal.")))
+        self.assertTrue(p["nominal"])
+
+    def test_simbolica_que_so_cita_pedido_negado_continua_nao_nominal(self):
+        # Menção a "nominal" sem o sinal forte não vence a simbólica.
+        p = transformar_votacao(_votacao_fonte(descricao=(
+            "Aprovado em votação simbólica. Indeferido pedido de votação nominal.")))
+        self.assertFalse(p["nominal"])
+
     def test_deteccao_de_por_acordo(self):
         p = transformar_votacao(_votacao_fonte(descricao="Aprovada por acordo"))
         self.assertFalse(p["nominal"])
