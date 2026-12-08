@@ -226,6 +226,13 @@ def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
     if so_banco:
         out.append(f"- ⚠️ sobram {len(so_banco)} no banco (data em {ano}, fora do arquivo); "
                    f"ex.: {', '.join(so_banco[:8])}")
+        estado = _estado_na_api(so_banco)
+        removidas = [v for v, e in estado.items() if e == "removida"]
+        out.append(f"- na API: {len(removidas)} removidas da fonte (404), "
+                   f"{sum(1 for e in estado.values() if e == 'existe')} ainda existem, "
+                   f"{sum(1 for e in estado.values() if e == 'indeterminado')} indeterminadas")
+        if removidas:
+            out.append(f"- removidas da fonte: {', '.join(removidas)}")
     if reparar and faltam:
         out.append(f"- **reparo:** {_reparar_votacoes(banco_sb, faltam)}")
     return out
@@ -263,6 +270,33 @@ def data_hora_divergente(banco: str | None, esperado: str | None) -> bool:
     if not esperado:
         return False
     return _norm_ts(banco) != _norm_ts(esperado)
+
+
+def classificar_resposta(status: int | None) -> str:
+    """404 → 'removida' (a Câmara apagou a votação); 2xx → 'existe'; resto
+    (5xx, timeout, 4xx não-404) → 'indeterminado' — nunca concluir remoção."""
+    if status == 404:
+        return "removida"
+    if status is not None and 200 <= status < 300:
+        return "existe"
+    return "indeterminado"
+
+
+def _estado_na_api(ids: list[str]) -> dict[str, str]:
+    from pipeline.coletor import ErroFalha, ErroInstabilidade, PoliticaRetry, obter_com_retry
+    from pipeline.http import ClienteHttpUrllib
+    http, pol = ClienteHttpUrllib(), PoliticaRetry()
+    out: dict[str, str] = {}
+    for v in ids:
+        try:
+            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/votacoes/{v}",
+                            politica=pol)
+            out[v] = classificar_resposta(200)
+        except ErroFalha as e:
+            out[v] = classificar_resposta(getattr(e, "status", None))
+        except (ErroInstabilidade, Exception):  # noqa: BLE001
+            out[v] = "indeterminado"
+    return out
 
 
 def sobras(ids_fonte: set[str], ids_banco: set[str]) -> list[str]:

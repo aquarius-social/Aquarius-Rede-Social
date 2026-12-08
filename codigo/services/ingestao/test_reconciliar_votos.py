@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
-    _norm_ts, comparar_votos, download_completo, contar_votos_arquivo, data_hora_divergente, sobras)
+    _norm_ts, classificar_resposta, comparar_votos, download_completo, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
 class TestContarVotosArquivo(unittest.TestCase):
@@ -76,6 +76,18 @@ class TestDownloadCompleto(unittest.TestCase):
 
     def test_sem_cabecalho_aceita(self):
         download_completo(None, 5)
+
+
+class TestClassificarResposta(unittest.TestCase):
+    def test_404_e_removida(self):
+        self.assertEqual(classificar_resposta(404), "removida")
+
+    def test_200_existe(self):
+        self.assertEqual(classificar_resposta(200), "existe")
+
+    def test_erro_ou_sem_status_nunca_conclui_remocao(self):
+        for st in (500, 503, 429, 403, None):
+            self.assertEqual(classificar_resposta(st), "indeterminado")
 
 
 if __name__ == "__main__":
