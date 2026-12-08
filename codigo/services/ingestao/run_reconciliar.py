@@ -15,7 +15,8 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
                 `AQUARIUS_RECONC_REPARAR=1` busca o DETALHE (+ votos) das que
                 faltam e grava (upsert, idempotente). Sobras só são listadas.
   votos       — votos nominais por votação: `votacoesVotos-{ano}.csv` × banco.
-                Só leitura: lista votações com menos/mais votos e as sem voto.
+                Lista votações com menos/mais votos e as sem voto; com reparar,
+                rebusca detalhe + votos das sem voto / com votos a menos.
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -291,7 +292,7 @@ def comparar_votos(fonte: Counter, banco: Counter) -> dict[str, list[tuple[str, 
     return out
 
 
-def votos_camara(raw, ano: int, tmp: str) -> list[str]:
+def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> list[str]:
     arq = _baixar(URL_VOTOS.format(ano=ano), f"{tmp}/votos.csv")
     with open(arq, encoding="utf-8-sig") as f:
         fonte = contar_votos_arquivo(csv.DictReader(f, delimiter=";"))
@@ -328,6 +329,10 @@ def votos_camara(raw, ano: int, tmp: str) -> list[str]:
             soma = sum(f - b for _, f, b in itens)
             ex = ", ".join(f"{v} ({f}→{b})" for v, f, b in itens[:5])
             out.append(f"- {len(itens):,} votações {rot} (Δ votos {-soma:+,}); ex.: {ex}")
+    rebuscar = [v for v, _, _ in cmp["sem_votos"] + cmp["a_menos"]]
+    if reparar and rebuscar:
+        # Rebusca detalhe + votos na API e regrava (upsert por votação/perfil).
+        out.append(f"- **reparo de votos:** {_reparar_votacoes(banco_sb, rebuscar)}")
     return out
 
 
@@ -472,7 +477,7 @@ def main() -> None:
                 elif parte == "votacoes":
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "votos":
-                    saida += votos_camara(raw, ano, tmp)
+                    saida += votos_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":
