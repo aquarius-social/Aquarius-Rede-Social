@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
-    _norm_ts, comparar_votos, contar_votos_arquivo, data_hora_divergente, sobras)
+    _norm_ts, comparar_votos, download_completo, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
 class TestContarVotosArquivo(unittest.TestCase):
@@ -64,6 +64,18 @@ class TestDataHoraDivergente(unittest.TestCase):
 
     def test_sem_esperado_nao_aponta(self):
         self.assertFalse(data_hora_divergente("2020-11-17 14:11:47+00", None))
+
+
+class TestDownloadCompleto(unittest.TestCase):
+    def test_tamanho_igual_aceita(self):
+        download_completo("1000", 1000)
+
+    def test_cortado_recusa(self):
+        with self.assertRaises(IOError):
+            download_completo("1000", 120)
+
+    def test_sem_cabecalho_aceita(self):
+        download_completo(None, 5)
 
 
 if __name__ == "__main__":

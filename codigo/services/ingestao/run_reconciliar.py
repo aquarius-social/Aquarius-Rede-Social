@@ -52,15 +52,28 @@ def _baixar(url: str, destino: str, tentativas: int = 4) -> str:
     for i in range(tentativas):
         try:
             req = urllib.request.Request(url, headers=UA)
+            lidos = 0
             with urllib.request.urlopen(req, timeout=300) as r, open(destino, "wb") as f:
+                esperado = r.headers.get("Content-Length")
                 while bloco := r.read(1 << 20):
                     f.write(bloco)
+                    lidos += len(bloco)
+            # Download cortado no meio vira CSV "válido" e menor — a conferência
+            # concluiria ausência que não existe (2021: 88 de 957 votações).
+            download_completo(esperado, lidos)
             return destino
         except Exception:  # noqa: BLE001 — rede de governo: tenta de novo
             if i == tentativas - 1:
                 raise
             time.sleep(10 * (i + 1))
     return destino
+
+
+def download_completo(content_length: str | None, lidos: int) -> None:
+    """Recusa download menor que o Content-Length anunciado (sem o cabeçalho, não
+    há como saber — aceita)."""
+    if content_length and content_length.isdigit() and lidos != int(content_length):
+        raise IOError(f"download incompleto: {lidos} de {content_length} bytes")
 
 
 def _valor(v: str | None) -> float:
