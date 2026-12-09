@@ -762,16 +762,27 @@ def comparar_discursos(fonte: dict[str, dict], banco: dict[str, dict]) -> dict[s
     return {"faltam": faltam, "sobram": sobram, "url_texto": url}
 
 
+def _json_com_retry(url: str, tentativas: int = 5):
+    import json
+    for i in range(tentativas):
+        try:
+            req = urllib.request.Request(url, headers={**UA, "Accept": "application/json"})
+            return json.load(urllib.request.urlopen(req, timeout=120))
+        except Exception:  # noqa: BLE001 — 504/timeout da fonte são comuns
+            if i == tentativas - 1:
+                raise
+            time.sleep(10 * (i + 1))
+
+
 def _deputados_das_legislaturas(legs: list[int]) -> list[str]:
     import json
     ids: set[str] = set()
     for leg in legs:
         pagina = 1
         while True:
-            req = urllib.request.Request(
+            dados = _json_com_retry(
                 f"https://dadosabertos.camara.leg.br/api/v2/deputados?idLegislatura={leg}"
-                f"&itens=100&pagina={pagina}", headers={**UA, "Accept": "application/json"})
-            dados = json.load(urllib.request.urlopen(req, timeout=120))["dados"]
+                f"&itens=100&pagina={pagina}")["dados"]
             ids |= {str(d["id"]) for d in dados}
             if len(dados) < 100:
                 break
@@ -781,10 +792,8 @@ def _deputados_das_legislaturas(legs: list[int]) -> list[str]:
 
 def _senadores_das_legislaturas(legs: list[int]) -> list[str]:
     import json
-    req = urllib.request.Request(
-        f"https://legis.senado.leg.br/dadosabertos/senador/lista/legislatura/{min(legs)}/{max(legs)}",
-        headers={**UA, "Accept": "application/json"})
-    corpo = json.load(urllib.request.urlopen(req, timeout=120))
+    corpo = _json_com_retry(
+        f"https://legis.senado.leg.br/dadosabertos/senador/lista/legislatura/{min(legs)}/{max(legs)}")
     parl = corpo["ListaParlamentarLegislatura"]["Parlamentares"]["Parlamentar"]
     parl = parl if isinstance(parl, list) else [parl]
     return sorted({str(p["IdentificacaoParlamentar"]["CodigoParlamentar"]) for p in parl})
