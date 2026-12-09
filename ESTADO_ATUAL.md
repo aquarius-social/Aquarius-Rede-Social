@@ -7,6 +7,25 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Autorias fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
+
+Chave (proposição, ordem de assinatura), conferindo também o NOME do autor e o PERFIL
+ligado contra o id do autor na fonte. Câmara × `proposicoesAutores-{ano}.csv`; Senado ×
+`/materia` → `/processo/{id}` por matéria. 2018–2026: Câmara exata em todos os anos
+(1 faltante em 2023); Senado com 17 matérias sem autor (carga que falhou e nunca foi
+refeita — o runner pula quem já tem autoria, e não repete quem não tem) e 8 autorias
+de 2022 ligadas a perfil-sombra. Reparo: 26 autorias. A rodada mensal agora repara
+autorias sempre (`AQUARIUS_RECONC_REPARAR_AUTORIAS=1`, upsert; sobras só listadas).
+
+**Perfis-sombra do Senado (migration 0059, AGUARDANDO aprovação):** 7 perfis
+`*-sen-{código}` sem nenhum id_externo — o código pertence a outro perfil (o
+verdadeiro). Dois têm dados (Fabio Garcia 5740 e Eduardo Velloso 5902: CEAPS, votos,
+presenças, discursos de 2022) e aparecem como um SEGUNDO parlamentar; cinco vazios. A
+0059 move tudo para o verdadeiro (sem duplicar — conferido) e apaga os 7.
+
+**Ainda não reconciliados contra a fonte:** eventos (fora do Plenário),
+órgãos/lideranças, emendas.
+
 ## ✅ Discursos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 Não há arquivo anual de discursos: a referência é a API por parlamentar, de TODOS os
@@ -29,8 +48,8 @@ legislatura do Senado omite gente, ex.: José Medeiros, 5112). Re-medição fina
 - Rodada mensal agora repara discursos sempre (`AQUARIUS_RECONC_REPARAR_DISCURSOS=1`);
   parlamentar sem resposta da API (503) fica fora da conta de sobras.
 
-**Ainda não reconciliados contra a fonte:** eventos (fora do Plenário),
-órgãos/lideranças, emendas, autorias do Senado.
+**Ainda não reconciliados contra a fonte (antes das autorias):** eventos (fora do
+Plenário), órgãos/lideranças, emendas, autorias do Senado.
 
 ## ✅ Sessões e presenças fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 

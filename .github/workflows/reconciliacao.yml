@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, despesas, ceaps'
+        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, autorias, senado_autorias, despesas, ceaps'
         type: string
-        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,despesas,ceaps'
+        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas e discursos faltantes
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos e autorias faltantes
 
 concurrency:
   group: reconciliacao
@@ -56,7 +56,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
-          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,despesas,ceaps' }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
           # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
           # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
@@ -67,4 +67,7 @@ jobs:
           # Sempre: a coleta diária só lê quem está em exercício; discurso de quem saiu
           # (2018: 5.933) e o link publicado depois só entram pela reconciliação.
           AQUARIUS_RECONC_REPARAR_DISCURSOS: '1'
+          # Sempre: matéria cuja autoria falhou na carga fica sem autor; perfil ligado
+          # é conferido contra o id da fonte (upsert, 2026-12-09).
+          AQUARIUS_RECONC_REPARAR_AUTORIAS: '1'
         run: python run_reconciliar.py

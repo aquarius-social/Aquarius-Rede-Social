@@ -29,6 +29,10 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
                 TODOS os que exerceram nas legislaturas do ano × banco (ids nos
                 dois sentidos, faltantes de quem não tem perfil à parte, link do
                 inteiro teor publicado depois); com reparar, regrava (upsert).
+  autorias / senado_autorias — autores por proposição, chave (proposição, ordem):
+                `proposicoesAutores-{ano}.csv` (Câmara) e `/processo` (Senado) ×
+                proposicao_autoria; nome e perfil ligado conferidos; com reparar,
+                regrava (upsert). Sobras só são listadas.
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -918,6 +922,151 @@ def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
     return out
 
 
+
+# -----------------------------------------------------------------------------
+# Autorias — quem apresentou cada proposição. Câmara: `proposicoesAutores-{ano}.csv`
+# (mesmo recorte do `proposicoes-{ano}.csv`). Senado: não há arquivo; `/materia` →
+# `/processo/{id}` por matéria, como a carga (run_autorias.py).
+
+def comparar_autorias(fonte: dict[tuple, dict], banco: dict[tuple, dict]) -> dict[str, list]:
+    """Chave (proposição, ordem). faltam/sobram nos dois sentidos; `nome`: autor
+    diferente na mesma ordem; `perfil`: o perfil ligado não é o que o id do autor
+    na fonte resolve hoje (inclui parlamentar com perfil que ficou sem ligação)."""
+    faltam = sorted(k for k in fonte if k not in banco)
+    sobram = sorted(k for k in banco if k not in fonte)
+    comuns = [k for k in fonte if k in banco]
+    nome = sorted(k for k in comuns if fonte[k]["autor_nome"] != banco[k]["autor_nome"])
+    perfil = sorted(k for k in comuns if fonte[k]["perfil_id"] != banco[k]["perfil_id"])
+    return {"faltam": faltam, "sobram": sobram, "nome": nome, "perfil": perfil}
+
+
+def _autorias_banco(raw, uuids: list[str]) -> dict[tuple, dict]:
+    out: dict[tuple, dict] = {}
+    for i in range(0, len(uuids), 150):
+        lote = uuids[i:i + 150]
+        # PostgREST corta em 1.000 linhas: proposição com muitos coautores some
+        # e viraria falsa "falta" — pagina dentro do lote.
+        for r in _paginar(lambda l=lote: raw.table("proposicao_autoria")
+                          .select("id,proposicao_id,ordem,autor_nome,perfil_id")
+                          .in_("proposicao_id", l)):
+            out[(r["proposicao_id"], r["ordem"])] = r
+    return out
+
+
+def _uuid_de_props(raw, casa: str, ids_fonte: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for i in range(0, len(ids_fonte), 200):
+        res = (raw.table("proposicao").select("id,id_na_fonte").eq("casa_origem", casa)
+               .in_("id_na_fonte", ids_fonte[i:i + 200]).execute())
+        out.update({r["id_na_fonte"]: r["id"] for r in res.data or []})
+    return out
+
+
+def _relatar_autorias(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]:
+    out = [_linha(f"{rot} autorias (proposições no banco)", len(fonte), len(banco))]
+    for k, txt in (("faltam", "faltam no banco"), ("sobram", "⚠️ sobram no banco (fora da fonte)"),
+                   ("nome", "com outro autor na mesma ordem"),
+                   ("perfil", "ligadas ao perfil errado ou sem perfil")):
+        if cmp[k]:
+            ex = ", ".join(f"{p[:8]}#{o}" for p, o in cmp[k][:5])
+            out.append(f"- {len(cmp[k]):,} {txt}; ex.: {ex}")
+    return out
+
+
+def autorias_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
+    from camara.autorias import URL_ARQUIVO, autorias_do_csv
+    from run_autorias import _linha as linha_autoria, _mapa_perfis, _upsert
+    url = URL_ARQUIVO.format(ano=ano)
+    with open(_baixar(url, os.path.join(tmp, f"autores-{ano}.csv")), encoding="utf-8") as f:
+        autorias, descartadas = autorias_do_csv(f.read())
+    uuid_de = _uuid_de_props(raw, "camara", sorted({a["id_proposicao_fonte"] for a in autorias}))
+    perfis = _mapa_perfis(raw, "camara")
+    linhas = [linha_autoria(uuid_de[a["id_proposicao_fonte"]], a, perfis, "camara.autorias", url)
+              for a in autorias if a["id_proposicao_fonte"] in uuid_de]
+    fonte = {(l["proposicao_id"], l["ordem"]): l for l in linhas}
+    banco = _autorias_banco(raw, sorted(uuid_de.values()))
+    cmp = comparar_autorias(fonte, banco)
+    out = _relatar_autorias("Câmara", fonte, banco, cmp)
+    # Proposição do ano no banco que o arquivo de autores não traz.
+    no_ano = {r["id"] for r in _paginar(lambda: raw.table("proposicao").select("id").eq("casa_origem", "camara").eq("ano", ano))}
+    sem = no_ano - set(uuid_de.values())
+    if sem:
+        out.append(f"- {len(sem)} proposições de {ano} no banco fora do arquivo de autores")
+    if descartadas:
+        out.append(f"- {descartadas} linhas do arquivo recusadas (sem proposição/ordem/nome)")
+    if reparar and (cmp["faltam"] or cmp["nome"] or cmp["perfil"]):
+        alvo = {k for k in cmp["faltam"] + cmp["nome"] + cmp["perfil"]}
+        n = _upsert(raw, [fonte[k] for k in sorted(alvo)])
+        out.append(f"- **reparo:** {n} autorias regravadas do arquivo")
+    return out
+
+
+def autorias_senado(raw, ano: int, reparar: bool) -> list[str]:
+    from concurrent.futures import ThreadPoolExecutor
+    from pipeline.coletor import PoliticaRetry, obter_com_retry
+    from pipeline.http import ClienteHttpUrllib
+    from run_autorias import _linha as linha_autoria, _mapa_perfis, _upsert
+    from senado.autorias import BASE, autorias_do_processo
+    mats = list(_paginar(lambda: raw.table("proposicao").select("id,id_na_fonte")
+                         .eq("casa_origem", "senado").eq("ano", ano)))
+    perfis = _mapa_perfis(raw, "senado")
+
+    def _uma(m):
+        http, pol = ClienteHttpUrllib(timeout=60), PoliticaRetry()
+        det = obter_com_retry(http, f"{BASE}/materia/{m['id_na_fonte']}", politica=pol)
+        idp = (((det or {}).get("DetalheMateria") or {}).get("Materia") or {}) \
+            .get("IdentificacaoMateria", {}).get("IdentificacaoProcesso")
+        if not idp:
+            return m, None, []
+        url = f"{BASE}/processo/{idp}"
+        return m, url, autorias_do_processo(obter_com_retry(http, url, politica=pol))
+
+    fonte: dict[tuple, dict] = {}
+    conferidas: list[str] = []
+    sem_processo = 0
+    erros: list[str] = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for f in [ex.submit(_uma, m) for m in mats]:
+            try:
+                m, url, autorias = f.result()
+            except Exception as e:  # noqa: BLE001 — matéria sem resposta fica fora da conta
+                erros.append(f"{type(e).__name__}: {str(e)[:80]}")
+                continue
+            if url is None:
+                sem_processo += 1
+                continue
+            conferidas.append(m["id"])
+            for a in autorias:
+                l = linha_autoria(m["id"], a, perfis, "senado.autorias", url)
+                fonte[(m["id"], a["ordem"])] = l
+    banco = _autorias_banco(raw, conferidas)
+    cmp = comparar_autorias(fonte, banco)
+    out = _relatar_autorias(f"Senado ({len(mats)} matérias)", fonte, banco, cmp)
+    if sem_processo:
+        out.append(f"- {sem_processo} matérias sem processo na fonte (não conferidas)")
+    if erros:
+        out.append(f"- ❌ {len(erros)} matérias sem resposta da API (fora da conta); ex.: {erros[0]}")
+    if reparar and (cmp["faltam"] or cmp["nome"] or cmp["perfil"]):
+        alvo = {k for k in cmp["faltam"] + cmp["nome"] + cmp["perfil"]}
+        n = _upsert(raw, [fonte[k] for k in sorted(alvo)])
+        out.append(f"- **reparo:** {n} autorias regravadas da API")
+    return out
+
+
+def _paginar(fabrica, tam: int = 1000):
+    """Paginação por chave (id): `fabrica()` devolve a consulta nova a cada página."""
+    ultimo = None
+    while True:
+        q = fabrica()
+        if ultimo is not None:
+            q = q.gt("id", ultimo)
+        linhas = q.order("id").limit(tam).execute().data or []
+        yield from linhas
+        if len(linhas) < tam:
+            return
+        ultimo = linhas[-1]["id"]
+
+
 def _linha(rotulo: str, fonte: int, banco: int) -> str:
     d = banco - fonte
     pct = (100.0 * d / fonte) if fonte else 0.0
@@ -939,7 +1088,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -952,6 +1101,8 @@ def main() -> None:
     # Discursos: upsert da própria fonte (faltantes de quem tem perfil e link do
     # inteiro teor que a fonte publicou depois) — seguro para a rodada mensal.
     reparar_disc = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_DISCURSOS") == "1"
+
+    reparar_aut = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_AUTORIAS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -971,6 +1122,10 @@ def main() -> None:
                     saida += discursos(raw, BancoSupabase(raw), ano,
                                        "camara" if parte == "discursos" else "senado",
                                        reparar_disc)
+                elif parte == "autorias":
+                    saida += autorias_camara(raw, ano, tmp, reparar_aut)
+                elif parte == "senado_autorias":
+                    saida += autorias_senado(raw, ano, reparar_aut)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":
