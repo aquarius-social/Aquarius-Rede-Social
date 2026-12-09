@@ -774,6 +774,12 @@ def _json_com_retry(url: str, tentativas: int = 5):
             time.sleep(10 * (i + 1))
 
 
+def sem_os_perfis(banco: dict[str, dict], perfis: set[str]) -> dict[str, dict]:
+    """Discursos do banco que dá para conferir: tira os de parlamentares cuja
+    consulta à API falhou (sem referência, ausência ≠ sobra)."""
+    return {k: v for k, v in banco.items() if v.get("profile_id") not in perfis}
+
+
 def _deputados_das_legislaturas(legs: list[int]) -> list[str]:
     import json
     ids: set[str] = set()
@@ -854,15 +860,17 @@ def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
         return pid, processar(b, pid)
 
     erros: list[str] = []
+    sem_resposta: set[str] = set()
     prata_de: dict[str, list[dict]] = {}
     quarentena = 0
     with ThreadPoolExecutor(max_workers=6) as ex:
-        futuros = [ex.submit(_um, pid) for pid in alvos]
-        for f in futuros:
+        futuros = {ex.submit(_um, pid): pid for pid in alvos}
+        for f, alvo in futuros.items():
             try:
                 pid, r = f.result()
             except Exception as e:  # noqa: BLE001 — parlamentar que falha é listado
                 erros.append(f"{type(e).__name__}: {str(e)[:80]}")
+                sem_resposta.add(alvo)
                 continue
             if r.aprovados:
                 prata_de[pid] = r.aprovados
@@ -870,17 +878,23 @@ def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
 
     fonte = {d["id_fonte"]: d for ds in prata_de.values() for d in ds}
     dono = {d["id_fonte"]: pid for pid, ds in prata_de.items() for d in ds}
-    cmp = comparar_discursos(fonte, banco)
     lookup = lookup_id_externo(banco_sb)
+    # Quem a API não respondeu (503) não tem referência: seus discursos no banco
+    # NÃO são sobra (2024: 64 falsas sobras de 6 deputados sem resposta).
+    perfis_sem_resposta = {lookup(sistema, pid) for pid in sem_resposta} - {None}
+    banco_conferivel = sem_os_perfis(banco, perfis_sem_resposta)
+    cmp = comparar_discursos(fonte, banco_conferivel)
     sem_perfil = {pid for pid in prata_de if lookup(sistema, pid) is None}
     faltam_sem_perfil = [k for k in cmp["faltam"] if dono[k] in sem_perfil]
     faltam_com_perfil = [k for k in cmp["faltam"] if dono[k] not in sem_perfil]
 
     rot = "Câmara" if casa == "camara" else "Senado"
     out = [_linha(f"{rot} discursos ({len(alvos)} parlamentares: legislaturas "
-                  f"{'/'.join(map(str, legislaturas_do_ano(ano)))} + quem tem discurso no banco)", len(fonte), len(banco))]
+                  f"{'/'.join(map(str, legislaturas_do_ano(ano)))} + quem tem discurso no banco)", len(fonte), len(banco_conferivel))]
     if erros:
-        out.append(f"- ❌ {len(erros)} parlamentares sem resposta da API; ex.: {erros[0]}")
+        out.append(f"- ❌ {len(erros)} parlamentares sem resposta da API (fora da conta; "
+                   f"{len(banco) - len(banco_conferivel)} discursos deles no banco não "
+                   f"conferidos); ex.: {erros[0]}")
     if quarentena:
         out.append(f"- {quarentena} itens da fonte recusados pelo portão (sem data/id)")
     if faltam_com_perfil:

@@ -5,6 +5,7 @@ from collections import Counter
 
 from run_reconciliar import (
     comparar_discursos,
+    sem_os_perfis,
     legislaturas_do_ano,
     _norm_ts, classificar_resposta, presentes_do_arquivo, sessoes_plenario_do_arquivo, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
 
@@ -155,6 +156,15 @@ class DiscursosTest(unittest.TestCase):
         fonte = {"x": {"url_texto": None}}
         banco = {"x": {"url_texto": None}}
         self.assertEqual(comparar_discursos(fonte, banco)["url_texto"], [])
+
+    def test_sem_resposta_da_api_nao_vira_sobra(self):
+        banco = {"1:a": {"profile_id": "p1"}, "2:a": {"profile_id": "p2"}}
+        r = comparar_discursos({}, sem_os_perfis(banco, {"p1"}))
+        self.assertEqual(r["sobram"], ["2:a"])
+
+    def test_sem_falha_tudo_e_conferido(self):
+        banco = {"1:a": {"profile_id": "p1"}}
+        self.assertEqual(sem_os_perfis(banco, set()), banco)
 
 
 if __name__ == "__main__":
