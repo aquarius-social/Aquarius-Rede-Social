@@ -10,9 +10,13 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   proposicoes — contagem por tipo e por id: arquivo `proposicoes-{ano}.csv` × banco;
                 com reparar, grava as faltantes do próprio arquivo (renumeradas
                 apresentadas antes de 2018, que nenhuma janela de coleta vê).
-  votacoes    — ids do arquivo `votacoes-{ano}.csv` × banco; com
+  votacoes    — ids do arquivo `votacoes-{ano}.csv` × banco, nos dois sentidos
+                (faltam no banco / sobram no banco, sem estar no arquivo); com
                 `AQUARIUS_RECONC_REPARAR=1` busca o DETALHE (+ votos) das que
-                faltam e grava (upsert, idempotente).
+                faltam e grava (upsert, idempotente). Sobras só são listadas.
+  votos       — votos nominais por votação: `votacoesVotos-{ano}.csv` × banco.
+                Lista votações com menos/mais votos e as sem voto; com reparar,
+                rebusca detalhe + votos das sem voto / com votos a menos.
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -37,6 +41,7 @@ from env_local import carregar_env
 UA = {"User-Agent": "AquariusIngest/1.0", "Accept": "*/*"}
 URL_PROP = "https://dadosabertos.camara.leg.br/arquivos/proposicoes/csv/proposicoes-{ano}.csv"
 URL_VOT = "https://dadosabertos.camara.leg.br/arquivos/votacoes/csv/votacoes-{ano}.csv"
+URL_VOTOS = "https://dadosabertos.camara.leg.br/arquivos/votacoesVotos/csv/votacoesVotos-{ano}.csv"
 URL_DESP = "https://www.camara.leg.br/cotas/Ano-{ano}.csv.zip"
 TIPOS_FONTE = {"PL": "PL", "PLP": "PLP", "PEC": "PEC", "PDL": "PDL", "MPV": "MP"}
 
@@ -47,15 +52,28 @@ def _baixar(url: str, destino: str, tentativas: int = 4) -> str:
     for i in range(tentativas):
         try:
             req = urllib.request.Request(url, headers=UA)
+            lidos = 0
             with urllib.request.urlopen(req, timeout=300) as r, open(destino, "wb") as f:
+                esperado = r.headers.get("Content-Length")
                 while bloco := r.read(1 << 20):
                     f.write(bloco)
+                    lidos += len(bloco)
+            # Download cortado no meio vira CSV "válido" e menor — a conferência
+            # concluiria ausência que não existe (2021: 88 de 957 votações).
+            download_completo(esperado, lidos)
             return destino
         except Exception:  # noqa: BLE001 — rede de governo: tenta de novo
             if i == tentativas - 1:
                 raise
             time.sleep(10 * (i + 1))
     return destino
+
+
+def download_completo(content_length: str | None, lidos: int) -> None:
+    """Recusa download menor que o Content-Length anunciado (sem o cabeçalho, não
+    há como saber — aceita)."""
+    if content_length and content_length.isdigit() and lidos != int(content_length):
+        raise IOError(f"download incompleto: {lidos} de {content_length} bytes")
 
 
 def _valor(v: str | None) -> float:
@@ -175,20 +193,193 @@ def _enriquecer_do_arquivo(raw, ano: int, linhas: list[dict]) -> str:
 
 def votacoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
     arq = _baixar(URL_VOT.format(ano=ano), f"{tmp}/vot.csv")
+    from camara.votacoes import data_hora_do_fato
     with open(arq, encoding="utf-8-sig") as f:
-        ids = [r["id"] for r in csv.DictReader(f, delimiter=";") if r.get("id")]
+        linhas = [r for r in csv.DictReader(f, delimiter=";") if r.get("id")]
+    ids = [r["id"] for r in linhas]
+    esperado = {r["id"]: data_hora_do_fato(r.get("data"), r.get("dataHoraRegistro"))
+                for r in linhas}
     no_banco: set[str] = set()
+    datas_erradas: list[tuple[str, str, str]] = []
     for i in range(0, len(ids), 200):
         lote = ids[i:i + 200]
-        res = (raw.table("votacao").select("id_na_fonte")
+        res = (raw.table("votacao").select("id_na_fonte,data_hora")
                .eq("casa", "camara").in_("id_na_fonte", lote).execute())
-        no_banco |= {x["id_na_fonte"] for x in res.data or []}
+        for x in res.data or []:
+            no_banco.add(x["id_na_fonte"])
+            if data_hora_divergente(x.get("data_hora"), esperado.get(x["id_na_fonte"])):
+                datas_erradas.append((x["id_na_fonte"], x["data_hora"],
+                                      esperado[x["id_na_fonte"]]))
     faltam = [v for v in ids if v not in no_banco]
-    out = [_linha("votação (ids)", len(ids), len(no_banco))]
+    out = [_linha("votação (ids do arquivo no banco)", len(ids), len(no_banco))]
     if faltam:
         out.append(f"- faltavam {len(faltam)}; ex.: {', '.join(faltam[:5])}")
+    if datas_erradas:
+        ex = ", ".join(f"{v} ({b[:10]}→{e[:10]})" for v, b, e in datas_erradas[:5])
+        out.append(f"- ⚠️ {len(datas_erradas)} com data do LANÇAMENTO, não da votação; ex.: {ex}")
+        if reparar:
+            for v, _, e in datas_erradas:
+                (raw.table("votacao").update({"data_hora": f"{_norm_ts(e)}+00:00"})
+                 .eq("casa", "camara").eq("id_na_fonte", v).execute())
+            out.append(f"- **reparo:** {len(datas_erradas)} datas corrigidas para a da votação")
+    so_banco = sobras(set(ids), set(_ids_votacao_banco_no_ano(raw, ano)))
+    if so_banco:
+        out.append(f"- ⚠️ sobram {len(so_banco)} no banco (data em {ano}, fora do arquivo); "
+                   f"ex.: {', '.join(so_banco[:8])}")
+        estado = _estado_na_api(so_banco)
+        removidas = [v for v, e in estado.items() if e == "removida"]
+        out.append(f"- na API: {len(removidas)} removidas da fonte (404), "
+                   f"{sum(1 for e in estado.values() if e == 'existe')} ainda existem, "
+                   f"{sum(1 for e in estado.values() if e == 'indeterminado')} indeterminadas")
+        if removidas:
+            out.append(f"- removidas da fonte: {', '.join(removidas)}")
     if reparar and faltam:
         out.append(f"- **reparo:** {_reparar_votacoes(banco_sb, faltam)}")
+    return out
+
+
+def _ids_votacao_banco_no_ano(raw, ano: int) -> dict[str, str]:
+    """{id_na_fonte: uuid} das votações da Câmara com data no ano. O banco guarda
+    a hora LOCAL da fonte (Brasília) no campo timestamptz como se fosse UTC —
+    convenção de toda a base —, então o corte de ano é em +00:00. Pagina por keyset."""
+    out: dict[str, str] = {}
+    ultimo = None
+    while True:
+        q = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "camara")
+             .gte("data_hora", f"{ano}-01-01T00:00:00+00:00")
+             .lt("data_hora", f"{ano + 1}-01-01T00:00:00+00:00")
+             .order("id").limit(1000))
+        if ultimo is not None:
+            q = q.gt("id", ultimo)
+        linhas = q.execute().data or []
+        for l in linhas:
+            out[l["id_na_fonte"]] = l["id"]
+        if len(linhas) < 1000:
+            return out
+        ultimo = linhas[-1]["id"]
+
+
+def _norm_ts(v: str | None) -> str:
+    """'2020-11-17 14:11:47+00' / '2019-02-20' → '2020-11-17T14:11:47' / '2019-02-20T00:00:00'."""
+    t = (v or "").replace(" ", "T")[:19]
+    return t + "T00:00:00"[len(t) - 10:] if len(t) < 19 else t
+
+
+def data_hora_divergente(banco: str | None, esperado: str | None) -> bool:
+    """O banco guarda a hora local como UTC; compara só os 19 caracteres."""
+    if not esperado:
+        return False
+    return _norm_ts(banco) != _norm_ts(esperado)
+
+
+def classificar_resposta(status: int | None) -> str:
+    """404 → 'removida' (a Câmara apagou a votação); 2xx → 'existe'; resto
+    (5xx, timeout, 4xx não-404) → 'indeterminado' — nunca concluir remoção."""
+    if status == 404:
+        return "removida"
+    if status is not None and 200 <= status < 300:
+        return "existe"
+    return "indeterminado"
+
+
+def _estado_na_api(ids: list[str]) -> dict[str, str]:
+    from pipeline.coletor import ErroFalha, ErroInstabilidade, PoliticaRetry, obter_com_retry
+    from pipeline.http import ClienteHttpUrllib
+    http, pol = ClienteHttpUrllib(), PoliticaRetry()
+    out: dict[str, str] = {}
+    for v in ids:
+        try:
+            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/votacoes/{v}",
+                            politica=pol)
+            out[v] = classificar_resposta(200)
+        except ErroFalha as e:
+            out[v] = classificar_resposta(getattr(e, "status", None))
+        except (ErroInstabilidade, Exception):  # noqa: BLE001
+            out[v] = "indeterminado"
+    return out
+
+
+def sobras(ids_fonte: set[str], ids_banco: set[str]) -> list[str]:
+    """Ids no banco que o arquivo anual oficial não tem (ordenados)."""
+    return sorted(ids_banco - ids_fonte)
+
+
+def contar_votos_arquivo(linhas) -> Counter:
+    """Votos por `idVotacao` no `votacoesVotos-{ano}.csv` (um por deputado).
+    "Artigo 17" (quem presidiu) não conta: o coletor não o grava como voto, por
+    regra (Metodologia §10, `ROTULOS_PRESIDENCIA`) — contar seria apontar como
+    falta o que é correto."""
+    from camara.votacoes import ROTULOS_PRESIDENCIA
+    c: Counter = Counter()
+    vistos: set[tuple[str, str]] = set()
+    for r in linhas:
+        vid, dep = r.get("idVotacao"), r.get("deputado_id")
+        voto = (r.get("voto") or "").strip()
+        if not voto or voto in ROTULOS_PRESIDENCIA:   # vazio: fonte sem posição (ex.: 2175857-4)
+            continue
+        if not vid or not dep or (vid, dep) in vistos:
+            continue
+        vistos.add((vid, dep))
+        c[vid] += 1
+    return c
+
+
+def comparar_votos(fonte: Counter, banco: Counter) -> dict[str, list[tuple[str, int, int]]]:
+    """Por votação presente na FONTE: `sem_votos` (banco 0), `a_menos`, `a_mais`.
+    Cada item: (id, fonte, banco)."""
+    out: dict[str, list[tuple[str, int, int]]] = {"sem_votos": [], "a_menos": [], "a_mais": []}
+    for vid in sorted(fonte):
+        f, b = fonte[vid], banco.get(vid, 0)
+        if b == 0:
+            out["sem_votos"].append((vid, f, b))
+        elif b < f:
+            out["a_menos"].append((vid, f, b))
+        elif b > f:
+            out["a_mais"].append((vid, f, b))
+    return out
+
+
+def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> list[str]:
+    arq = _baixar(URL_VOTOS.format(ano=ano), f"{tmp}/votos.csv")
+    with open(arq, encoding="utf-8-sig") as f:
+        fonte = contar_votos_arquivo(csv.DictReader(f, delimiter=";"))
+    uuid_de: dict[str, str] = {}
+    ids = list(fonte)
+    for i in range(0, len(ids), 200):
+        res = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "camara")
+               .in_("id_na_fonte", ids[i:i + 200]).execute())
+        uuid_de.update({x["id_na_fonte"]: x["id"] for x in res.data or []})
+    vid_de = {u: v for v, u in uuid_de.items()}
+    banco: Counter = Counter()
+    uuids = list(vid_de)
+    for i in range(0, len(uuids), 20):
+        lote = uuids[i:i + 20]
+        inicio = 0
+        while True:
+            linhas = (raw.table("voto_nominal").select("votacao_id")
+                      .in_("votacao_id", lote).order("votacao_id").order("perfil_id")
+                      .range(inicio, inicio + 999).execute().data or [])
+            for l in linhas:
+                banco[vid_de[l["votacao_id"]]] += 1
+            if len(linhas) < 1000:
+                break
+            inicio += 1000
+    sem_votacao = [v for v in fonte if v not in uuid_de]
+    cmp = comparar_votos({v: n for v, n in fonte.items() if v in uuid_de}, banco)
+    out = [_linha("votos nominais (votações no banco)",
+                  sum(n for v, n in fonte.items() if v in uuid_de), sum(banco.values())),
+           f"- votações com voto no arquivo: {len(fonte):,}; sem a votação no banco: {len(sem_votacao):,}"]
+    for k, rot in (("sem_votos", "sem nenhum voto no banco"),
+                   ("a_menos", "com votos a menos"), ("a_mais", "com votos a mais")):
+        itens = cmp[k]
+        if itens:
+            soma = sum(f - b for _, f, b in itens)
+            ex = ", ".join(f"{v} ({f}→{b})" for v, f, b in itens[:5])
+            out.append(f"- {len(itens):,} votações {rot} (Δ votos {-soma:+,}); ex.: {ex}")
+    rebuscar = [v for v, _, _ in cmp["sem_votos"] + cmp["a_menos"]]
+    if reparar and rebuscar:
+        # Rebusca detalhe + votos na API e regrava (upsert por votação/perfil).
+        out.append(f"- **reparo de votos:** {_reparar_votacoes(banco_sb, rebuscar)}")
     return out
 
 
@@ -332,6 +523,8 @@ def main() -> None:
                     saida += proposicoes(raw, BancoSupabase(raw), ano, tmp, reparar_prop)
                 elif parte == "votacoes":
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
+                elif parte == "votos":
+                    saida += votos_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

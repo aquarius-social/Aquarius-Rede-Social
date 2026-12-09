@@ -1,0 +1,94 @@
+"""Reconciliação de votações/votos da Câmara — funções puras (sem rede)."""
+
+import unittest
+from collections import Counter
+
+from run_reconciliar import (
+    _norm_ts, classificar_resposta, comparar_votos, download_completo, contar_votos_arquivo, data_hora_divergente, sobras)
+
+
+class TestContarVotosArquivo(unittest.TestCase):
+    def test_conta_um_por_deputado_e_ignora_linha_repetida(self):
+        linhas = [
+            {"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},
+            {"idVotacao": "1-1", "deputado_id": "11", "voto": "Não"},
+            {"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},   # repetida no arquivo
+            {"idVotacao": "2-1", "deputado_id": "10", "voto": "Sim"},
+        ]
+        self.assertEqual(contar_votos_arquivo(linhas), Counter({"1-1": 2, "2-1": 1}))
+
+    def test_artigo_17_nao_conta_como_voto(self):  # Metodologia §10
+        linhas = [{"idVotacao": "1-1", "deputado_id": "10", "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": "204536", "voto": "Artigo 17"}]
+        self.assertEqual(contar_votos_arquivo(linhas), Counter({"1-1": 1}))
+
+    def test_recusa_linha_sem_votacao_ou_sem_deputado(self):
+        linhas = [{"idVotacao": "", "deputado_id": "10", "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": None, "voto": "Sim"},
+                  {"idVotacao": "1-1", "deputado_id": "12", "voto": ""}]  # fonte sem posição
+        self.assertEqual(contar_votos_arquivo(linhas), Counter())
+
+
+class TestCompararVotos(unittest.TestCase):
+    def test_classifica_sem_votos_a_menos_a_mais(self):
+        fonte = Counter({"a": 500, "b": 500, "c": 500, "d": 500})
+        banco = Counter({"b": 498, "c": 501, "d": 500})
+        r = comparar_votos(fonte, banco)
+        self.assertEqual(r["sem_votos"], [("a", 500, 0)])
+        self.assertEqual(r["a_menos"], [("b", 500, 498)])
+        self.assertEqual(r["a_mais"], [("c", 500, 501)])
+
+    def test_tudo_igual_nao_aponta_nada(self):
+        r = comparar_votos(Counter({"a": 3}), Counter({"a": 3}))
+        self.assertEqual(r, {"sem_votos": [], "a_menos": [], "a_mais": []})
+
+
+class TestSobras(unittest.TestCase):
+    def test_lista_so_o_que_o_banco_tem_e_o_arquivo_nao(self):
+        self.assertEqual(sobras({"1", "2"}, {"2", "3", "0"}), ["0", "3"])
+
+    def test_banco_contido_no_arquivo_nao_sobra(self):
+        self.assertEqual(sobras({"1", "2"}, {"1"}), [])
+
+
+class TestDataHoraDivergente(unittest.TestCase):
+    def test_normaliza_formatos(self):
+        self.assertEqual(_norm_ts("2020-11-17 14:11:47+00"), "2020-11-17T14:11:47")
+        self.assertEqual(_norm_ts("2019-02-20"), "2019-02-20T00:00:00")
+
+    def test_igual_nao_diverge(self):
+        self.assertFalse(data_hora_divergente("2020-02-04 19:39:25+00", "2020-02-04T19:39:25"))
+
+    def test_lancamento_tardio_diverge(self):
+        self.assertTrue(data_hora_divergente("2020-11-17 14:11:47+00", "2019-02-20T00:00:00"))
+
+    def test_sem_esperado_nao_aponta(self):
+        self.assertFalse(data_hora_divergente("2020-11-17 14:11:47+00", None))
+
+
+class TestDownloadCompleto(unittest.TestCase):
+    def test_tamanho_igual_aceita(self):
+        download_completo("1000", 1000)
+
+    def test_cortado_recusa(self):
+        with self.assertRaises(IOError):
+            download_completo("1000", 120)
+
+    def test_sem_cabecalho_aceita(self):
+        download_completo(None, 5)
+
+
+class TestClassificarResposta(unittest.TestCase):
+    def test_404_e_removida(self):
+        self.assertEqual(classificar_resposta(404), "removida")
+
+    def test_200_existe(self):
+        self.assertEqual(classificar_resposta(200), "existe")
+
+    def test_erro_ou_sem_status_nunca_conclui_remocao(self):
+        for st in (500, 503, 429, 403, None):
+            self.assertEqual(classificar_resposta(st), "indeterminado")
+
+
+if __name__ == "__main__":
+    unittest.main()

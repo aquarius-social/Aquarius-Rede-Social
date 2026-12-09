@@ -9,6 +9,7 @@ import unittest
 from typing import Any
 
 from camara.votacoes import (
+    data_hora_do_fato,
     CAMPOS_CRITICOS_VOTACAO,
     MAPA_VOTO,
     TAMANHO_CAMARA,
@@ -170,6 +171,20 @@ class TestTransformacaoVotacao(unittest.TestCase):
     def test_deteccao_de_simbolica_sem_acento(self):
         # Defesa contra variação de fonte
         p = transformar_votacao(_votacao_fonte(descricao="Votacao Simbolica"))
+        self.assertFalse(p["nominal"])
+
+    def test_verificacao_de_simbolica_e_nominal(self):
+        # Caso real 484645-92 (2021): cita a simbólica, mas foi refeita no painel.
+        p = transformar_votacao(_votacao_fonte(descricao=(
+            "Verificação de votação conjunta do Requerimento de Retirada de Pauta, "
+            "em razão do resultado, em votação simbólica, proclamado pelo Presidente: "
+            "\"Rejeitado o Requerimento\". Passou-se à votação pelo processo nominal.")))
+        self.assertTrue(p["nominal"])
+
+    def test_simbolica_que_so_cita_pedido_negado_continua_nao_nominal(self):
+        # Menção a "nominal" sem o sinal forte não vence a simbólica.
+        p = transformar_votacao(_votacao_fonte(descricao=(
+            "Aprovado em votação simbólica. Indeferido pedido de votação nominal.")))
         self.assertFalse(p["nominal"])
 
     def test_deteccao_de_por_acordo(self):
@@ -601,3 +616,33 @@ class TestReconciliacaoPlacar(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestDataHoraDoFato(unittest.TestCase):
+    """Princípio 6: a votação vale na data em que ocorreu, não na do lançamento."""
+
+    def test_mesmo_dia_usa_o_registro(self):
+        self.assertEqual(data_hora_do_fato("2020-02-04", "2020-02-04T19:39:25"),
+                         "2020-02-04T19:39:25")
+
+    def test_madrugada_seguinte_e_a_mesma_sessao(self):
+        self.assertEqual(data_hora_do_fato("2018-02-19", "2018-02-20T00:41:10"),
+                         "2018-02-20T00:41:10")
+
+    def test_registro_tardio_recusa_e_usa_a_data(self):
+        # caso real: 2191509-29 votada 2019-02-20, lançada 2020-11-17
+        self.assertEqual(data_hora_do_fato("2019-02-20", "2020-11-17T14:11:47"),
+                         "2019-02-20T00:00:00")
+
+    def test_dia_seguinte_em_horario_comercial_e_lancamento(self):
+        self.assertEqual(data_hora_do_fato("2023-01-31", "2023-02-01T10:15:00"),
+                         "2023-01-31T00:00:00")
+
+    def test_registro_anterior_a_data_usa_a_data(self):
+        self.assertEqual(data_hora_do_fato("2021-05-10", "2021-05-08T10:00:00"),
+                         "2021-05-10T00:00:00")
+
+    def test_ausentes(self):
+        self.assertEqual(data_hora_do_fato("2021-05-10", None), "2021-05-10")
+        self.assertEqual(data_hora_do_fato(None, "2021-05-10T10:00:00"), "2021-05-10T10:00:00")
+        self.assertIsNone(data_hora_do_fato(None, None))
