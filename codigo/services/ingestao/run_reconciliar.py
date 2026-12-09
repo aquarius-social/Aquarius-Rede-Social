@@ -546,11 +546,16 @@ def presencas_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[s
                 break
             inicio += 1000
     fonte_no_banco = Counter({v: n for v, n in fonte.items() if v in uuid_de})
-    out.append(_linha("presentes (sessões no banco)",
-                      sum(fonte_no_banco.values()), sum(banco.values())))
+    # Sessão que o ARQUIVO publica sem lista (a API tem): não é comparável — entra
+    # à parte, senão os presentes que o banco tem dela viram "sobra" falsa.
     sem_lista = [v for v in ids if not fonte.get(v)]
+    banco_comparavel = sum(n for v, n in banco.items() if fonte.get(v))
+    out.append(_linha("presentes (sessões com lista no arquivo)",
+                      sum(fonte_no_banco.values()), banco_comparavel))
     if sem_lista:
-        out.append(f"- {len(sem_lista)} sessões sem lista de presença no arquivo; "
+        com_banco = sum(1 for v in sem_lista if banco.get(v))
+        out.append(f"- {len(sem_lista)} sessões que o arquivo publica SEM lista de presença "
+                   f"({com_banco} têm a lista no banco, vinda da API); "
                    f"ex.: {', '.join(sem_lista[:5])}")
     cmp = comparar_votos(fonte_no_banco, banco)
     for k, rot in (("sem_votos", "sem nenhum presente no banco"),
@@ -750,11 +755,15 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
     reparar_prop = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_PROPOSICOES") == "1"
+    # Presença: a coleta grava a lista no dia da sessão e nunca mais a relê; quem
+    # registra presença depois fica de fora (85597: 315 no banco, 495 na fonte).
+    # Rebuscar é upsert da própria fonte — seguro para a rodada mensal.
+    reparar_pres = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_PRESENCAS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -767,7 +776,7 @@ def main() -> None:
                 elif parte == "votos":
                     saida += votos_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "presencas":
-                    saida += presencas_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
+                    saida += presencas_camara(raw, BancoSupabase(raw), ano, tmp, reparar_pres)
                 elif parte == "senado_votacoes":
                     saida += senado_votacoes(raw, BancoSupabase(raw), ano, reparar)
                 elif parte == "despesas":
