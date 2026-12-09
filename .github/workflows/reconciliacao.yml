@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos e autorias faltantes
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias e emendas defasadas
 
 concurrency:
   group: reconciliacao
@@ -70,4 +70,7 @@ jobs:
           # Sempre: matéria cuja autoria falhou na carga fica sem autor; perfil ligado
           # é conferido contra o id da fonte (upsert, 2026-12-09).
           AQUARIUS_RECONC_REPARAR_AUTORIAS: '1'
+          # Sempre: rede de segurança da recarga semanal de emendas (o agendamento de
+          # quarta não disparou em 2026-12-09). Upsert do zip oficial; sobras só listadas.
+          AQUARIUS_RECONC_REPARAR_EMENDAS: '1'
         run: python run_reconciliar.py
