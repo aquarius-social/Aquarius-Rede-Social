@@ -59,6 +59,13 @@ class TestMapearVoto(unittest.TestCase):
     def test_nao_posicao_vira_none(self):
         self.assertIsNone(_mapear_voto("Votou"))            # secreto, oculto
         self.assertIsNone(_mapear_voto("Presidente (art. 51 RISF)"))
+        self.assertIsNone(_mapear_voto("NA"))               # "Dispositivo não citado"
+
+    def test_siglas_que_eram_descartadas_em_silencio(self):
+        # Achadas na reconciliação 2018–2026 (23 votos em votações abertas).
+        self.assertEqual(_mapear_voto("P-OD"), "obstrucao")  # Presente – Obstrução Declarada
+        self.assertEqual(_mapear_voto("LAP"), "ausente")     # licença paternidade/adotante
+        self.assertEqual(_mapear_voto("MERC"), "ausente")    # Parlamento do Mercosul
 
 
 class TestTransformacao(unittest.TestCase):

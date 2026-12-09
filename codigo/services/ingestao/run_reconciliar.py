@@ -17,6 +17,9 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   votos       — votos nominais por votação: `votacoesVotos-{ano}.csv` × banco.
                 Lista votações com menos/mais votos e as sem voto; com reparar,
                 rebusca detalhe + votos das sem voto / com votos a menos.
+  senado_votacoes — Senado: API /votacao (não há arquivo anual) × banco — ids nos
+                dois sentidos, secreta, data e votos por votação; com reparar,
+                regrava o ano da fonte (upsert).
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -339,16 +342,8 @@ def comparar_votos(fonte: Counter, banco: Counter) -> dict[str, list[tuple[str, 
     return out
 
 
-def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> list[str]:
-    arq = _baixar(URL_VOTOS.format(ano=ano), f"{tmp}/votos.csv")
-    with open(arq, encoding="utf-8-sig") as f:
-        fonte = contar_votos_arquivo(csv.DictReader(f, delimiter=";"))
-    uuid_de: dict[str, str] = {}
-    ids = list(fonte)
-    for i in range(0, len(ids), 200):
-        res = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "camara")
-               .in_("id_na_fonte", ids[i:i + 200]).execute())
-        uuid_de.update({x["id_na_fonte"]: x["id"] for x in res.data or []})
+def _contar_votos_banco(raw, uuid_de: dict[str, str]) -> Counter:
+    """Votos gravados por votação: {id_na_fonte: n}, dado {id_na_fonte: uuid}."""
     vid_de = {u: v for v, u in uuid_de.items()}
     banco: Counter = Counter()
     uuids = list(vid_de)
@@ -364,6 +359,121 @@ def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> li
             if len(linhas) < 1000:
                 break
             inicio += 1000
+    return banco
+
+
+def esperado_senado(payloads: list[dict]) -> dict[str, dict]:
+    """Por votação da fonte (/votacao do Senado): secreta, data e quantos votos o
+    coletor deve gravar — só os que `_mapear_voto` reconhece (presidência, 'NA' e
+    o 'Votou' da secreta ficam fora por regra); secreta não grava nenhum."""
+    from senado.votacoes import _como_lista, _mapear_voto
+    out: dict[str, dict] = {}
+    for p in payloads:
+        idf = str(p.get("codigoSessaoVotacao") or "")
+        if not idf:
+            continue
+        sec = str(p.get("votacaoSecreta") or "").upper() == "S"
+        n = 0 if sec else sum(1 for v in _como_lista(p.get("votos"))
+                              if _mapear_voto(v.get("siglaVotoParlamentar")) is not None)
+        out[idf] = {"secreta": sec, "n": n, "data": str(p.get("dataSessao") or "")[:10]}
+    return out
+
+
+def senado_votacoes(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
+    from pipeline.http import ClienteHttpUrllib
+    from senado.votacoes import coletar_bronze_votacoes_senado
+    http = ClienteHttpUrllib()
+    bronze = coletar_bronze_votacoes_senado(
+        http, data_inicio=f"{ano}-01-01", data_fim=f"{ano}-12-31")
+    esp = esperado_senado([b.payload for b in bronze])
+    ids = list(esp)
+    uuid_de: dict[str, str] = {}
+    divergencias: list[str] = []
+    for i in range(0, len(ids), 200):
+        res = (raw.table("votacao").select("id,id_na_fonte,secreta,data_hora")
+               .eq("casa", "senado").in_("id_na_fonte", ids[i:i + 200]).execute())
+        for x in res.data or []:
+            v = x["id_na_fonte"]
+            uuid_de[v] = x["id"]
+            if bool(x.get("secreta")) != esp[v]["secreta"]:
+                divergencias.append(f"{v} secreta banco={x.get('secreta')}")
+            if str(x.get("data_hora") or "")[:10] != esp[v]["data"]:
+                divergencias.append(f"{v} data {str(x.get('data_hora'))[:10]}→{esp[v]['data']}")
+    faltam = [v for v in ids if v not in uuid_de]
+    out = [_linha("Senado votação (ids da API no banco)", len(ids), len(uuid_de))]
+    if faltam:
+        out.append(f"- faltam {len(faltam)}; ex.: {', '.join(faltam[:8])}")
+    if divergencias:
+        out.append(f"- ⚠️ {len(divergencias)} divergências de campo; ex.: {'; '.join(divergencias[:5])}")
+    no_ano: set[str] = set()
+    ultimo = None
+    while True:
+        q = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "senado")
+             .gte("data_hora", f"{ano}-01-01T00:00:00+00:00")
+             .lt("data_hora", f"{ano + 1}-01-01T00:00:00+00:00").order("id").limit(1000))
+        if ultimo is not None:
+            q = q.gt("id", ultimo)
+        linhas = q.execute().data or []
+        no_ano |= {l["id_na_fonte"] for l in linhas}
+        if len(linhas) < 1000:
+            break
+        ultimo = linhas[-1]["id"]
+    so_banco = sobras(set(ids), no_ano)
+    if so_banco:
+        out.append(f"- ⚠️ sobram {len(so_banco)} no banco (data em {ano}, fora da API); "
+                   f"ex.: {', '.join(so_banco[:8])}")
+    fonte_votos = Counter({v: e["n"] for v, e in esp.items() if v in uuid_de and e["n"]})
+    banco_votos = _contar_votos_banco(raw, uuid_de)
+    out.append(_linha("Senado votos nominais (votações no banco)",
+                      sum(fonte_votos.values()), sum(banco_votos.values())))
+    cmp = comparar_votos(fonte_votos, banco_votos)
+    for k, rot in (("sem_votos", "sem nenhum voto no banco"),
+                   ("a_menos", "com votos a menos"), ("a_mais", "com votos a mais")):
+        itens = cmp[k]
+        if itens:
+            soma = sum(f - b for _, f, b in itens)
+            ex = ", ".join(f"{v} ({f}→{b})" for v, f, b in itens[:5])
+            out.append(f"- {len(itens):,} votações {rot} (Δ votos {-soma:+,}); ex.: {ex}")
+    secretas_com_voto = [v for v, e in esp.items() if e["secreta"] and banco_votos.get(v)]
+    if secretas_com_voto:
+        out.append(f"- 🔴 {len(secretas_com_voto)} secretas COM voto nominal no banco; "
+                   f"ex.: {', '.join(secretas_com_voto[:5])}")
+    precisa = faltam or divergencias or cmp["sem_votos"] or cmp["a_menos"]
+    if reparar and precisa:
+        out.append(f"- **reparo:** {_reparar_senado(banco_sb, ano)}")
+    return out
+
+
+def _reparar_senado(banco, ano: int) -> str:
+    """Regrava o ano inteiro da fonte (upsert idempotente por votação e por voto)."""
+    from persistencia.repositorio import (
+        lookup_id_externo, salvar_votacoes, salvar_votos_nominais)
+    from pipeline.http import ClienteHttpUrllib
+    from senado.votacoes import BASE, rodada_votacoes_senado
+    r = rodada_votacoes_senado(
+        ClienteHttpUrllib(), data_inicio=f"{ano}-01-01", data_fim=f"{ano}-12-31",
+        canario_validado=True, linha_base=None, lookup=lookup_id_externo(banco))
+    if r.votacoes_prata is None:
+        return f"rodada sem prata ({r.estado.name}: {r.detalhe})"
+    n = salvar_votacoes(banco, r.votacoes_prata.aprovados,
+                        source="senado.votacoes", source_url=BASE)
+    votos = sum(salvar_votos_nominais(banco, idf, res, casa="senado")
+                for idf, res in r.nominais.items())
+    return (f"{n} votações e {votos} votos regravados; "
+            f"{len(r.votacoes_prata.quarentena)} em quarentena")
+
+
+def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> list[str]:
+    arq = _baixar(URL_VOTOS.format(ano=ano), f"{tmp}/votos.csv")
+    with open(arq, encoding="utf-8-sig") as f:
+        fonte = contar_votos_arquivo(csv.DictReader(f, delimiter=";"))
+    uuid_de: dict[str, str] = {}
+    ids = list(fonte)
+    for i in range(0, len(ids), 200):
+        res = (raw.table("votacao").select("id,id_na_fonte").eq("casa", "camara")
+               .in_("id_na_fonte", ids[i:i + 200]).execute())
+        uuid_de.update({x["id_na_fonte"]: x["id"] for x in res.data or []})
+    banco = _contar_votos_banco(raw, uuid_de)
     sem_votacao = [v for v in fonte if v not in uuid_de]
     cmp = comparar_votos({v: n for v, n in fonte.items() if v in uuid_de}, banco)
     out = [_linha("votos nominais (votações no banco)",
@@ -509,7 +619,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -525,6 +635,8 @@ def main() -> None:
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "votos":
                     saida += votos_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
+                elif parte == "senado_votacoes":
+                    saida += senado_votacoes(raw, BancoSupabase(raw), ano, reparar)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

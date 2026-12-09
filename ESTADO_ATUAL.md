@@ -5,7 +5,30 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-07.
+Atualização: 2026-12-09.
+
+## ✅ Votações e votos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
+
+**Câmara 2018–2026** (PR #63, migration 0056): votações e votos nominais idênticos aos
+arquivos anuais `votacoes-{ano}.csv` / `votacoesVotos-{ano}.csv`, exceto 2 casos da fonte
+em 2019 (2210103-8 sem descrição → portão recusa; 1 voto de "Hélio Costa (PFL)", sem
+perfil). Corrigido: **data do fato** em vez do lançamento (2.114 votações estavam na data
+em que Mesa/CMO/comissões lançaram o voto, semanas ou anos depois — princípio 6);
+**verificação de votação** era lida como simbólica e mandava os votos à quarentena (50 em
+2021); 139 votações que a Câmara apagou (404, fora dos arquivos, sem voto) removidas pela
+0056. "Artigo 17" (presidência) e voto vazio não contam, por regra. Atenção: a fonte
+encolhe de um dia para o outro — a rodada mensal aponta, não apaga.
+
+**Senado 2018–2026**: as 1.273 votações e os votos batem com a API `/votacao` (não há
+arquivo anual). Siglas que o coletor descartava em silêncio: `P-OD` (obstrução
+declarada), `LAP` e `MERC` (ausência) — 11 votos repostos; `NA` ("Dispositivo não
+citado") segue fora.
+
+**Reconciliação mensal** (`reconciliacao.yml`) agora cobre também `votos` (Câmara) e
+`senado_votacoes`, e recusa download truncado (Content-Length).
+
+**Ainda não reconciliados contra a fonte:** sessões e presenças, discursos, eventos,
+órgãos/lideranças, emendas, autorias do Senado.
 
 ## ✅ Proposições renumeradas e recoleta do Senado — 2026-12-07 (prevalece sobre os blocos abaixo)
 

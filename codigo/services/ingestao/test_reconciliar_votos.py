@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
-    _norm_ts, classificar_resposta, comparar_votos, download_completo, contar_votos_arquivo, data_hora_divergente, sobras)
+    _norm_ts, classificar_resposta, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
 class TestContarVotosArquivo(unittest.TestCase):
@@ -88,6 +88,24 @@ class TestClassificarResposta(unittest.TestCase):
     def test_erro_ou_sem_status_nunca_conclui_remocao(self):
         for st in (500, 503, 429, 403, None):
             self.assertEqual(classificar_resposta(st), "indeterminado")
+
+
+class TestEsperadoSenado(unittest.TestCase):
+    def test_aberta_conta_so_o_que_o_coletor_grava(self):
+        p = {"codigoSessaoVotacao": 6097, "votacaoSecreta": "N", "dataSessao": "2020-04-27",
+             "votos": [{"siglaVotoParlamentar": "Sim"}, {"siglaVotoParlamentar": "P-OD"},
+                       {"siglaVotoParlamentar": "Presidente (art. 51 RISF)"},
+                       {"siglaVotoParlamentar": "NA"}, {"siglaVotoParlamentar": "AP"}]}
+        self.assertEqual(esperado_senado([p])["6097"],
+                         {"secreta": False, "n": 3, "data": "2020-04-27"})
+
+    def test_secreta_recusa_qualquer_voto(self):
+        p = {"codigoSessaoVotacao": 5942, "votacaoSecreta": "S", "dataSessao": "2019-02-26",
+             "votos": [{"siglaVotoParlamentar": "Votou"}, {"siglaVotoParlamentar": "Sim"}]}
+        self.assertEqual(esperado_senado([p])["5942"]["n"], 0)
+
+    def test_sem_codigo_e_ignorada(self):
+        self.assertEqual(esperado_senado([{"votacaoSecreta": "N"}]), {})
 
 
 if __name__ == "__main__":
