@@ -63,6 +63,8 @@ _POSICOES = {
     "sim": "sim", "não": "nao", "nao": "nao",
     "abstenção": "abstencao", "abstencao": "abstencao",
     "obstrução": "obstrucao", "obstrucao": "obstrucao",
+    # "Presente – Obstrução Declarada" (descricaoVotoParlamentar da fonte).
+    "p-od": "obstrucao",
 }
 # Modalidades de ausência/afastamento — todas viram 'ausente' (não votaram).
 _AUSENCIAS = {
@@ -75,7 +77,12 @@ _AUSENCIAS = {
     "p-nrv",   # Presente, não registrou voto
     "lg",      # Licença gestante/paternidade
     "lsp",
+    "lap",     # Licença paternidade ou ao adotante (descrição da fonte)
+    "merc",    # Representação no Parlamento do Mercosul — a fonte não descreve a
+               # sigla; ausência em missão, como "mis" [inferido]
 }
+# Conferido em 2026-12-09 em todas as votações de 2018–2026: "NA" ("Dispositivo
+# não citado") não é posição nem ausência — fica fora, como a presidência.
 # NÃO são posição: 'Votou' (secreto, oculto) e a presidência.
 _NAO_POSICAO_PREFIXOS = ("presidente",)
 _SECRETO_LABEL = "votou"

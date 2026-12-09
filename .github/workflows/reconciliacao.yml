@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'Partes (vírgula): proposicoes, votacoes, votos, despesas, ceaps'
+        description: 'Partes (vírgula): proposicoes, votacoes, votos, senado_votacoes, despesas, ceaps'
         type: string
-        default: 'proposicoes,votacoes,despesas,ceaps'
+        default: 'proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -56,7 +56,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
-          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,despesas,ceaps' }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
           # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
           # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
