@@ -7,6 +7,24 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Emendas fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
+
+Download em massa do Portal da Transparência × `emenda`: chave (código, linha), soma e
+valor de cada estágio, autor ligado. 2018–2026 idênticos à fonte (publicada em 12-07),
+no centavo, exceto 1 emenda de 2026 que SAIU da fonte (202671280011, Bancada de
+Tocantins, R$ 18.373.946,00 empenhados, gravada em agosto) — migration **0060**
+(quarentena + remoção, padrão da 0036) **AGUARDANDO aprovação**.
+
+- O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) **não disparou
+  em 2026-12-09** — o GitHub não registrou nenhuma execução agendada. Reparo: 694
+  emendas regravadas (20 novas, restos a pagar atualizados). A rodada mensal agora
+  repara emendas sempre (`AQUARIUS_RECONC_REPARAR_EMENDAS=1`) como rede de segurança.
+- 14 emendas (R$ 30,8 mi, 2020 e 2023) de 3 comissões do SENADO (códigos de autor
+  5029, 5035, 5039) sem perfil de órgão — não atribuem dinheiro a pessoa errada.
+
+**Ainda não reconciliados contra a fonte:** eventos (fora do Plenário),
+órgãos/lideranças.
+
 ## ✅ Autorias fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 Chave (proposição, ordem de assinatura), conferindo também o NOME do autor e o PERFIL
@@ -17,14 +35,14 @@ refeita — o runner pula quem já tem autoria, e não repete quem não tem) e 8
 de 2022 ligadas a perfil-sombra. Reparo: 26 autorias. A rodada mensal agora repara
 autorias sempre (`AQUARIUS_RECONC_REPARAR_AUTORIAS=1`, upsert; sobras só listadas).
 
-**Perfis-sombra do Senado (migration 0059, AGUARDANDO aprovação):** 7 perfis
+**Perfis-sombra do Senado (migration 0059, APLICADA em 2026-12-09):** 7 perfis
 `*-sen-{código}` sem nenhum id_externo — o código pertence a outro perfil (o
 verdadeiro). Dois têm dados (Fabio Garcia 5740 e Eduardo Velloso 5902: CEAPS, votos,
 presenças, discursos de 2022) e aparecem como um SEGUNDO parlamentar; cinco vazios. A
 0059 move tudo para o verdadeiro (sem duplicar — conferido) e apaga os 7.
 
-**Ainda não reconciliados contra a fonte:** eventos (fora do Plenário),
-órgãos/lideranças, emendas.
+**Ainda não reconciliados contra a fonte (antes das emendas):** eventos (fora do
+Plenário), órgãos/lideranças, emendas.
 
 ## ✅ Discursos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
