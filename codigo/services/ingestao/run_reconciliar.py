@@ -33,6 +33,9 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
                 `proposicoesAutores-{ano}.csv` (Câmara) e `/processo` (Senado) ×
                 proposicao_autoria; nome e perfil ligado conferidos; com reparar,
                 regrava (upsert). Sobras só são listadas.
+  emendas     — Portal da Transparência (zip único) × emenda: chave (código, linha)
+                nos dois sentidos, soma e valor por estágio, autor ligado; com
+                reparar, regrava (upsert). Sobras só são listadas.
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -1067,6 +1070,83 @@ def _paginar(fabrica, tam: int = 1000):
         ultimo = linhas[-1]["id"]
 
 
+
+# -----------------------------------------------------------------------------
+# Emendas — download em massa do Portal da Transparência (um zip, todos os anos).
+# A recarga semanal faz upsert: NUNCA tira o que a fonte deixou de publicar, e o
+# agendamento pode não rodar (2026-12-09: nenhum disparo agendado na quarta).
+
+ESTAGIOS = ("valor_empenhado", "valor_liquidado", "valor_pago",
+            "valor_resto_inscrito", "valor_resto_cancelado", "valor_resto_pago")
+
+
+def comparar_emendas(fonte: dict[tuple, dict], banco: dict[tuple, dict],
+                     eps: float = 0.01) -> dict[str, list]:
+    """Chave (codigo_emenda, chave_fonte). `valores`: algum estágio difere mais que
+    um centavo (valor nulo conta como 0 — a fonte publica vazio como zero);
+    `autor`: o perfil ligado não é o que o código do autor resolve hoje."""
+    faltam = sorted(k for k in fonte if k not in banco)
+    sobram = sorted(k for k in banco if k not in fonte)
+    comuns = [k for k in fonte if k in banco]
+    valores = sorted(k for k in comuns if any(
+        abs(float(fonte[k].get(c) or 0) - float(banco[k].get(c) or 0)) > eps for c in ESTAGIOS))
+    autor = sorted(k for k in comuns if fonte[k].get("autor_profile_id") is not None
+                   and fonte[k]["autor_profile_id"] != banco[k].get("autor_profile_id"))
+    return {"faltam": faltam, "sobram": sobram, "valores": valores, "autor": autor}
+
+
+def _emendas_da_fonte(tmp: str) -> dict[int, list[dict]]:
+    from transparencia.emendas_csv import URL_DOWNLOAD, itens_por_ano, ler_zip
+    destino = os.path.join(tmp, "emendas.zip")
+    if not os.path.exists(destino):
+        _baixar(URL_DOWNLOAD, destino)
+    with open(destino, "rb") as f:
+        return itens_por_ano(ler_zip(f.read()))
+
+
+def emendas(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
+    from persistencia.repositorio import lookup_id_externo, salvar_emendas
+    from transparencia.emendas import transformar_emenda
+    lookup = lookup_id_externo(banco_sb)
+    cache: dict[str, str | None] = {}
+
+    def _perfil(cod):
+        if cod and cod not in cache:
+            cache[cod] = lookup("autor_orcamentario", cod)
+        return cache.get(cod) if cod else None
+
+    fonte: dict[tuple, dict] = {}
+    for item in _emendas_da_fonte(tmp).get(ano, []):
+        e = transformar_emenda(item)
+        if not e.get("codigo_emenda"):
+            continue
+        e["autor_profile_id"] = _perfil(e.get("autor_codigo"))
+        fonte[(e["codigo_emenda"], e["chave_fonte"])] = e
+    banco = {(r["codigo_emenda"], r["chave_fonte"] or ""): r for r in _paginar(
+        lambda: raw.table("emenda").select("id,codigo_emenda,chave_fonte,autor_profile_id,"
+                                           + ",".join(ESTAGIOS)).eq("ano", ano))}
+    cmp = comparar_emendas(fonte, banco)
+    out = [_linha("Emendas (código + chave da linha)", len(fonte), len(banco))]
+    for c in ("valor_empenhado", "valor_pago"):
+        out.append(_linha_valor(f"Emendas {c.replace('valor_', '')}",
+                                sum(float(e.get(c) or 0) for e in fonte.values()),
+                                sum(float(e.get(c) or 0) for e in banco.values())))
+    for k, txt in (("faltam", "faltam no banco"), ("sobram", "⚠️ sobram no banco (fora da fonte)"),
+                   ("valores", "com valor de estágio diferente da fonte"),
+                   ("autor", "ligadas a perfil diferente do que o código do autor resolve")):
+        if cmp[k]:
+            out.append(f"- {len(cmp[k]):,} {txt}; ex.: {', '.join(c for c, _ in cmp[k][:5])}")
+    sem_autor = [e for e in fonte.values() if e.get("autor_codigo") and e["autor_profile_id"] is None]
+    if sem_autor:
+        out.append(f"- {len(sem_autor):,} emendas com código de autor SEM perfil resolvido "
+                   f"(R$ {sum(float(e.get('valor_empenhado') or 0) for e in sem_autor):,.2f} empenhados)")
+    if reparar and (cmp["faltam"] or cmp["valores"] or cmp["autor"]):
+        alvo = [fonte[k] for k in sorted(set(cmp["faltam"] + cmp["valores"] + cmp["autor"]))]
+        n = salvar_emendas(banco_sb, alvo, lookup)   # mesma proveniência da recarga semanal
+        out.append(f"- **reparo:** {n} emendas regravadas do arquivo")
+    return out
+
+
 def _linha(rotulo: str, fonte: int, banco: int) -> str:
     d = banco - fonte
     pct = (100.0 * d / fonte) if fonte else 0.0
@@ -1088,7 +1168,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1103,6 +1183,8 @@ def main() -> None:
     reparar_disc = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_DISCURSOS") == "1"
 
     reparar_aut = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_AUTORIAS") == "1"
+
+    reparar_emd = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_EMENDAS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -1126,6 +1208,8 @@ def main() -> None:
                     saida += autorias_camara(raw, ano, tmp, reparar_aut)
                 elif parte == "senado_autorias":
                     saida += autorias_senado(raw, ano, reparar_aut)
+                elif parte == "emendas":
+                    saida += emendas(raw, BancoSupabase(raw), ano, tmp, reparar_emd)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

@@ -36,9 +36,11 @@ begin
   if (select count(*) from _sombra) > 7 then
     raise exception 'mais perfis-sombra do Senado que os 7 conferidos — revisar antes';
   end if;
-  if exists (select 1 from despesa d join _sombra s on d.perfil_id = s.vid
-             where d.source in (select distinct source from despesa x
-                                join _sombra s2 on x.perfil_id = s2.sid)) then
+  -- Por PAR (sombra → seu verdadeiro): o verdadeiro de uma sombra vazia pode ter
+  -- CEAPS legítimo (Sargento Reginaldo, Lourdinha) sem conflito nenhum.
+  if exists (select 1 from _sombra s
+             join despesa d on d.perfil_id = s.vid
+             where d.source in (select x.source from despesa x where x.perfil_id = s.sid)) then
     raise exception 'o verdadeiro já tem despesa da mesma fonte — mover contaria em dobro';
   end if;
 end $$;

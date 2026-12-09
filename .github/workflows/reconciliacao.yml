@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, autorias, senado_autorias, despesas, ceaps'
+        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, autorias, senado_autorias, emendas, despesas, ceaps'
         type: string
-        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps'
+        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,despesas,ceaps'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos e autorias faltantes
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias e emendas defasadas
 
 concurrency:
   group: reconciliacao
@@ -56,7 +56,7 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
-          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,despesas,ceaps' }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
           # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
           # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
@@ -70,4 +70,7 @@ jobs:
           # Sempre: matéria cuja autoria falhou na carga fica sem autor; perfil ligado
           # é conferido contra o id da fonte (upsert, 2026-12-09).
           AQUARIUS_RECONC_REPARAR_AUTORIAS: '1'
+          # Sempre: rede de segurança da recarga semanal de emendas (o agendamento de
+          # quarta não disparou em 2026-12-09). Upsert do zip oficial; sobras só listadas.
+          AQUARIUS_RECONC_REPARAR_EMENDAS: '1'
         run: python run_reconciliar.py
