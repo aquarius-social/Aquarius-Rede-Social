@@ -4,7 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
-    _norm_ts, classificar_resposta, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
+    _norm_ts, classificar_resposta, presentes_do_arquivo, sessoes_plenario_do_arquivo, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
 class TestContarVotosArquivo(unittest.TestCase):
@@ -106,6 +106,25 @@ class TestEsperadoSenado(unittest.TestCase):
 
     def test_sem_codigo_e_ignorada(self):
         self.assertEqual(esperado_senado([{"votacaoSecreta": "N"}]), {})
+
+
+class TestPresencasArquivo(unittest.TestCase):
+    def test_so_sessao_deliberativa_do_plenario(self):
+        eventos = [
+            {"id": "1", "descricaoTipo": "Sessão Deliberativa", "dataHoraInicio": "2024-03-05T14:00"},
+            {"id": "2", "descricaoTipo": "Reunião Deliberativa", "dataHoraInicio": "2024-03-05T10:00"},
+            {"id": "3", "descricaoTipo": "Sessão Deliberativa", "dataHoraInicio": "2024-03-06T14:00"},
+            {"id": "4", "descricaoTipo": "Sessão Não Deliberativa Solene", "dataHoraInicio": "x"},
+        ]
+        orgaos = [{"idEvento": "1", "siglaOrgao": "PLEN"}, {"idEvento": "2", "siglaOrgao": "PLEN"},
+                  {"idEvento": "3", "siglaOrgao": "CCJC"}, {"idEvento": "4", "siglaOrgao": "PLEN"}]
+        self.assertEqual(sessoes_plenario_do_arquivo(eventos, orgaos), {"1": "2024-03-05T14:00"})
+
+    def test_presentes_distintos_e_so_do_recorte(self):
+        linhas = [{"idEvento": "1", "idDeputado": "10"}, {"idEvento": "1", "idDeputado": "10"},
+                  {"idEvento": "1", "idDeputado": "11"}, {"idEvento": "9", "idDeputado": "10"},
+                  {"idEvento": "1", "idDeputado": ""}]
+        self.assertEqual(presentes_do_arquivo(linhas, {"1"}), Counter({"1": 2}))
 
 
 if __name__ == "__main__":

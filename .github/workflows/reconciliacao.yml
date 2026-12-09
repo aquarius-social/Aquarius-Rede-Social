@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'Partes (vírgula): proposicoes, votacoes, votos, senado_votacoes, despesas, ceaps'
+        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, despesas, ceaps'
         type: string
-        default: 'proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps'
+        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,despesas,ceaps'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; só repõe proposições faltantes
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas
 
 concurrency:
   group: reconciliacao
@@ -56,9 +56,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
-          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,senado_votacoes,despesas,ceaps' }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
           # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
           # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
           AQUARIUS_RECONC_REPARAR_PROPOSICOES: '1'
+          # Sempre: a presença gravada no dia da sessão fica incompleta (quem registra
+          # depois); rebuscar a lista da sessão é upsert da fonte (2026-12-09).
+          AQUARIUS_RECONC_REPARAR_PRESENCAS: '1'
         run: python run_reconciliar.py
