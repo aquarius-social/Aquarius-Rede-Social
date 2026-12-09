@@ -20,6 +20,11 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   senado_votacoes — Senado: API /votacao (não há arquivo anual) × banco — ids nos
                 dois sentidos, secreta, data e votos por votação; com reparar,
                 regrava o ano da fonte (upsert).
+  presencas   — Câmara: sessões deliberativas do PLENÁRIO (`eventos-{ano}.csv` +
+                `eventosOrgaos`) e presentes por sessão
+                (`eventosPresencaDeputados-{ano}.csv`) × sessao/presenca; com
+                reparar, grava sessões faltantes e rebusca a presença (API) das
+                sessões sem presença ou com presentes a menos (upsert).
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -45,6 +50,10 @@ UA = {"User-Agent": "AquariusIngest/1.0", "Accept": "*/*"}
 URL_PROP = "https://dadosabertos.camara.leg.br/arquivos/proposicoes/csv/proposicoes-{ano}.csv"
 URL_VOT = "https://dadosabertos.camara.leg.br/arquivos/votacoes/csv/votacoes-{ano}.csv"
 URL_VOTOS = "https://dadosabertos.camara.leg.br/arquivos/votacoesVotos/csv/votacoesVotos-{ano}.csv"
+URL_EVENTOS = "https://dadosabertos.camara.leg.br/arquivos/eventos/csv/eventos-{ano}.csv"
+URL_EVENTOS_ORGAOS = "https://dadosabertos.camara.leg.br/arquivos/eventosOrgaos/csv/eventosOrgaos-{ano}.csv"
+URL_PRESENCAS = ("https://dadosabertos.camara.leg.br/arquivos/eventosPresencaDeputados/csv/"
+                 "eventosPresencaDeputados-{ano}.csv")
 URL_DESP = "https://www.camara.leg.br/cotas/Ano-{ano}.csv.zip"
 TIPOS_FONTE = {"PL": "PL", "PLP": "PLP", "PEC": "PEC", "PDL": "PDL", "MPV": "MP"}
 
@@ -463,6 +472,128 @@ def _reparar_senado(banco, ano: int) -> str:
             f"{len(r.votacoes_prata.quarentena)} em quarentena")
 
 
+def sessoes_plenario_do_arquivo(eventos, eventos_orgaos) -> dict[str, str]:
+    """{id do evento: dataHoraInicio} das SESSÕES DELIBERATIVAS do Plenário — o
+    mesmo recorte do coletor (codTipoEvento 110/204 = 'Sessão Deliberativa',
+    órgão PLEN)."""
+    from camara.presenca import ORGAO_PLENARIO
+    plen = {r.get("idEvento") for r in eventos_orgaos if r.get("siglaOrgao") == ORGAO_PLENARIO}
+    return {e["id"]: e.get("dataHoraInicio") or "" for e in eventos
+            if e.get("id") and e.get("descricaoTipo") == "Sessão Deliberativa"
+            and e["id"] in plen}
+
+
+def presentes_do_arquivo(linhas, sessoes: set[str]) -> Counter:
+    """Deputados distintos presentes por sessão (só as sessões do recorte)."""
+    vistos: set[tuple[str, str]] = set()
+    c: Counter = Counter()
+    for r in linhas:
+        ev, dep = r.get("idEvento"), r.get("idDeputado")
+        if ev in sessoes and dep and (ev, dep) not in vistos:
+            vistos.add((ev, dep))
+            c[ev] += 1
+    return c
+
+
+def presencas_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
+    def ler(url, nome):
+        with open(_baixar(url.format(ano=ano), f"{tmp}/{nome}"), encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f, delimiter=";"))
+    sessoes = sessoes_plenario_do_arquivo(ler(URL_EVENTOS, "ev.csv"),
+                                          ler(URL_EVENTOS_ORGAOS, "evo.csv"))
+    with open(_baixar(URL_PRESENCAS.format(ano=ano), f"{tmp}/pres.csv"), encoding="utf-8-sig") as f:
+        fonte = presentes_do_arquivo(csv.DictReader(f, delimiter=";"), set(sessoes))
+    ids = list(sessoes)
+    uuid_de: dict[str, str] = {}
+    for i in range(0, len(ids), 200):
+        res = (raw.table("sessao").select("id,id_fonte").eq("casa", "camara")
+               .in_("id_fonte", ids[i:i + 200]).execute())
+        uuid_de.update({x["id_fonte"]: x["id"] for x in res.data or []})
+    faltam = [v for v in ids if v not in uuid_de]
+    out = [_linha("sessões deliberativas do Plenário (ids do arquivo no banco)",
+                  len(ids), len(uuid_de))]
+    if faltam:
+        out.append(f"- faltam {len(faltam)}; ex.: {', '.join(faltam[:8])}")
+    no_ano: set[str] = set()
+    ultimo = None
+    while True:
+        q = (raw.table("sessao").select("id,id_fonte").eq("casa", "camara")
+             .gte("data_hora", f"{ano}-01-01T00:00:00+00:00")
+             .lt("data_hora", f"{ano + 1}-01-01T00:00:00+00:00").order("id").limit(1000))
+        if ultimo is not None:
+            q = q.gt("id", ultimo)
+        linhas = q.execute().data or []
+        no_ano |= {l["id_fonte"] for l in linhas}
+        if len(linhas) < 1000:
+            break
+        ultimo = linhas[-1]["id"]
+    so_banco = sobras(set(ids), no_ano)
+    if so_banco:
+        out.append(f"- ⚠️ sobram {len(so_banco)} sessões no banco (data em {ano}, fora do "
+                   f"recorte do arquivo); ex.: {', '.join(so_banco[:8])}")
+    vid_de = {u: v for v, u in uuid_de.items()}
+    banco: Counter = Counter()
+    uuids = list(vid_de)
+    for i in range(0, len(uuids), 10):
+        lote, inicio = uuids[i:i + 10], 0
+        while True:
+            linhas = (raw.table("presenca").select("sessao_id").in_("sessao_id", lote)
+                      .eq("presente", True).order("sessao_id").order("perfil_id")
+                      .range(inicio, inicio + 999).execute().data or [])
+            for l in linhas:
+                banco[vid_de[l["sessao_id"]]] += 1
+            if len(linhas) < 1000:
+                break
+            inicio += 1000
+    fonte_no_banco = Counter({v: n for v, n in fonte.items() if v in uuid_de})
+    out.append(_linha("presentes (sessões no banco)",
+                      sum(fonte_no_banco.values()), sum(banco.values())))
+    sem_lista = [v for v in ids if not fonte.get(v)]
+    if sem_lista:
+        out.append(f"- {len(sem_lista)} sessões sem lista de presença no arquivo; "
+                   f"ex.: {', '.join(sem_lista[:5])}")
+    cmp = comparar_votos(fonte_no_banco, banco)
+    for k, rot in (("sem_votos", "sem nenhum presente no banco"),
+                   ("a_menos", "com presentes a menos"), ("a_mais", "com presentes a mais")):
+        itens = cmp[k]
+        if itens:
+            soma = sum(f - b for _, f, b in itens)
+            ex = ", ".join(f"{v} ({f}→{b})" for v, f, b in itens[:5])
+            out.append(f"- {len(itens):,} sessões {rot} (Δ {-soma:+,}); ex.: {ex}")
+    rebuscar = faltam + [v for v, _, _ in cmp["sem_votos"] + cmp["a_menos"]]
+    if reparar and rebuscar:
+        out.append(f"- **reparo:** {_reparar_presencas(banco_sb, ano, faltam, rebuscar)}")
+    return out
+
+
+def _reparar_presencas(banco, ano: int, faltam: list[str], rebuscar: list[str]) -> str:
+    from camara.presenca import rodada_presencas, rodada_sessoes
+    from persistencia.repositorio import lookup_id_externo, salvar_presencas, salvar_sessoes
+    from pipeline.coletor import PoliticaRetry
+    from pipeline.http import ClienteHttpUrllib
+    http, pol, lookup = ClienteHttpUrllib(), PoliticaRetry(), lookup_id_externo(banco)
+    sess = 0
+    if faltam:
+        rs = rodada_sessoes(http, data_inicio=f"{ano}-01-01", data_fim=f"{ano}-12-31",
+                            canario_validado=True, linha_base=None, politica=pol)
+        alvo = [x for x in (rs.prata.aprovados if rs.prata else []) if x["id_fonte"] in set(faltam)]
+        if alvo:
+            salvar_sessoes(banco, alvo)
+        sess = len(alvo)
+    linhas = vazias = falhas = 0
+    for idf in dict.fromkeys(rebuscar):
+        try:
+            rp = rodada_presencas(http, idf, canario_validado=True, linha_base=None, politica=pol)
+            if rp.prata is None or not rp.prata.aprovados:
+                vazias += 1
+                continue
+            linhas += salvar_presencas(banco, idf, rp.prata.aprovados, lookup)
+        except Exception:  # noqa: BLE001 — uma sessão não derruba o ano
+            falhas += 1
+    return (f"{sess} sessões gravadas; {linhas} presenças regravadas; "
+            f"{vazias} sem lista na API; {falhas} falhas")
+
+
 def votos_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool = False) -> list[str]:
     arq = _baixar(URL_VOTOS.format(ano=ano), f"{tmp}/votos.csv")
     with open(arq, encoding="utf-8-sig") as f:
@@ -635,6 +766,8 @@ def main() -> None:
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "votos":
                     saida += votos_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
+                elif parte == "presencas":
+                    saida += presencas_camara(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "senado_votacoes":
                     saida += senado_votacoes(raw, BancoSupabase(raw), ano, reparar)
                 elif parte == "despesas":
