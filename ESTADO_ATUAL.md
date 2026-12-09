@@ -7,6 +7,27 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Sessões e presenças fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
+
+**Câmara 2018–2026**: sessões deliberativas do Plenário e presentes idênticos a
+`eventos-{ano}.csv` + `eventosPresencaDeputados-{ano}.csv` (re-medição final: 2018 55.215 ·
+2019 74.142 · 2020 59.147 · 2021 67.746 · 2022 47.718 · 2023 52.857 · 2024 40.592 ·
+2025 56.649 · 2026 43.885). Causa do furo: o coletor pulava sessão que já tinha presença,
+então registro tardio da fonte nunca entrava (ex.: 85597 com 315 de 495). O reparo
+reescreveu 80.095 presenças; a rodada mensal agora relê presenças sempre
+(`AQUARIUS_RECONC_REPARAR_PRESENCAS=1`). 61 sessões não têm lista em lugar nenhum da fonte
+(canceladas/encerradas sem lista) e ficam fora do denominador. Sobra única: 85690 (sessão
+do dia, "Convocada", ainda fora do arquivo anual).
+
+**Senado**: presença derivada do comparecimento nas votações nominais — bate com a API.
+
+**Migration 0057** (escrita, aplicar junto do merge): `presenca_publica` citava
+`camara.presenca` + URL da Câmara também nas linhas do Senado; passa a citar a fonte de
+cada casa.
+
+**Ainda não reconciliados contra a fonte:** discursos, eventos (fora do Plenário),
+órgãos/lideranças, emendas, autorias do Senado.
+
 ## ✅ Votações e votos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 **Câmara 2018–2026** (PR #63, migration 0056): votações e votos nominais idênticos aos
@@ -27,7 +48,7 @@ citado") segue fora.
 **Reconciliação mensal** (`reconciliacao.yml`) agora cobre também `votos` (Câmara) e
 `senado_votacoes`, e recusa download truncado (Content-Length).
 
-**Ainda não reconciliados contra a fonte:** sessões e presenças, discursos, eventos,
+**Ainda não reconciliados contra a fonte (em 12-09, antes das presenças):** sessões e presenças, discursos, eventos,
 órgãos/lideranças, emendas, autorias do Senado.
 
 ## ✅ Proposições renumeradas e recoleta do Senado — 2026-12-07 (prevalece sobre os blocos abaixo)
