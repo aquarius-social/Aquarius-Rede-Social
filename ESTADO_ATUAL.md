@@ -7,6 +7,31 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Discursos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
+
+Não há arquivo anual de discursos: a referência é a API por parlamentar, de TODOS os
+que exerceram nas legislaturas do ano (+ quem já tem discurso no banco — a lista por
+legislatura do Senado omite gente, ex.: José Medeiros, 5112). Re-medição final
+2018–2026: Câmara e Senado idênticos à fonte em todos os anos (Câmara 2018 13.141 ·
+2019 20.114 · 2020 14.290 · 2021 20.791 · 2022 13.196 · 2023 15.874 · 2024 11.805 ·
+2025 16.751 · 2026 8.999; Senado 2.217 · 3.065 · 1.387 · 4.600 · 4.242 · 4.639 · 4.420 ·
+3.622 · 2.219).
+
+- **Furo de 2018 (−45%)**: a coleta só percorre quem está em exercício; discurso de
+  deputado que não voltou na legislatura seguinte nunca entrou. Reparo: 6.024 em 2018,
+  ~1.400 em 2019/2023, 4.582 em 2026 (atraso da coleta diária + quem saiu).
+- **Discurso provisório**: a Câmara publica uma entrada sem sumário e depois corrige o
+  horário ou a retira; como a identidade é `deputado:dataHoraInicio`, ficava um
+  fantasma vazio ao lado do definitivo. 6 removidos (migration 0058, aprovada).
+  A rodada mensal só LISTA sobras — não apaga.
+- **Link do inteiro teor ausente** (796 em 2025, 3.443 em 2026): a própria API devolve
+  `urlTexto` vazio; não é atraso nosso. O link que a fonte publica depois é regravado.
+- Rodada mensal agora repara discursos sempre (`AQUARIUS_RECONC_REPARAR_DISCURSOS=1`);
+  parlamentar sem resposta da API (503) fica fora da conta de sobras.
+
+**Ainda não reconciliados contra a fonte:** eventos (fora do Plenário),
+órgãos/lideranças, emendas, autorias do Senado.
+
 ## ✅ Sessões e presenças fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 **Câmara 2018–2026**: sessões deliberativas do Plenário e presentes idênticos a
@@ -25,7 +50,7 @@ do dia, "Convocada", ainda fora do arquivo anual).
 `camara.presenca` + URL da Câmara também nas linhas do Senado; passa a citar a fonte de
 cada casa.
 
-**Ainda não reconciliados contra a fonte:** discursos, eventos (fora do Plenário),
+**Ainda não reconciliados contra a fonte (antes dos discursos):** discursos, eventos (fora do Plenário),
 órgãos/lideranças, emendas, autorias do Senado.
 
 ## ✅ Votações e votos fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
