@@ -6,6 +6,7 @@ from collections import Counter
 from run_reconciliar import (
     comparar_autorias,
     comparar_discursos,
+    comparar_emendas,
     sem_os_perfis,
     legislaturas_do_ano,
     _norm_ts, classificar_resposta, presentes_do_arquivo, sessoes_plenario_do_arquivo, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
@@ -188,6 +189,37 @@ class AutoriasTest(unittest.TestCase):
     def test_perfil_errado_e_outro_autor(self):
         r = comparar_autorias({("p", 1): self._a("A", "x")}, {("p", 1): self._a("B", "y")})
         self.assertEqual((r["nome"], r["perfil"]), ([("p", 1)], [("p", 1)]))
+
+
+class EmendasTest(unittest.TestCase):
+    def _e(self, emp=10.0, pago=5.0, perfil=None):
+        return {"valor_empenhado": emp, "valor_pago": pago, "autor_profile_id": perfil}
+
+    def test_igual_nao_acusa(self):
+        f = {("1", ""): self._e(perfil="x")}
+        self.assertEqual(sum(len(v) for v in comparar_emendas(f, dict(f)).values()), 0)
+
+    def test_centavo_de_arredondamento_nao_e_divergencia(self):
+        r = comparar_emendas({("1", ""): self._e(emp=10.004)}, {("1", ""): self._e(emp=10.0)})
+        self.assertEqual(r["valores"], [])
+
+    def test_pago_atualizado_na_fonte_e_divergencia(self):
+        r = comparar_emendas({("1", ""): self._e(pago=8.0)}, {("1", ""): self._e(pago=5.0)})
+        self.assertEqual(r["valores"], [("1", "")])
+
+    def test_nulo_no_banco_vale_zero(self):
+        b = self._e(); b["valor_pago"] = None
+        r = comparar_emendas({("1", ""): self._e(pago=0.0)}, {("1", ""): b})
+        self.assertEqual(r["valores"], [])
+
+    def test_autor_so_acusa_quando_a_fonte_resolve(self):
+        f = {("1", ""): self._e(perfil=None), ("2", ""): self._e(perfil="x")}
+        b = {("1", ""): self._e(perfil="y"), ("2", ""): self._e(perfil=None)}
+        self.assertEqual(comparar_emendas(f, b)["autor"], [("2", "")])
+
+    def test_chave_da_linha_distingue_sem_informacao(self):
+        r = comparar_emendas({("Sem informação", "a"): self._e()}, {("Sem informação", "b"): self._e()})
+        self.assertEqual((r["faltam"], r["sobram"]), ([("Sem informação", "a")], [("Sem informação", "b")]))
 
 
 if __name__ == "__main__":
