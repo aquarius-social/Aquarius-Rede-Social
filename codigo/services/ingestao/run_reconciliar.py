@@ -794,7 +794,7 @@ def _discursos_banco(raw, casa: str, ano: int) -> dict[str, dict]:
     out: dict[str, dict] = {}
     ultimo = None
     while True:
-        q = (raw.table("discurso").select("id,id_fonte,url_texto").eq("casa", casa)
+        q = (raw.table("discurso").select("id,id_fonte,url_texto,profile_id").eq("casa", casa)
              .gte("data", f"{ano}-01-01").lte("data", f"{ano}-12-31").order("id").limit(1000))
         if ultimo is not None:
             q = q.gt("id", ultimo)
@@ -804,6 +804,16 @@ def _discursos_banco(raw, casa: str, ano: int) -> dict[str, dict]:
         if len(linhas) < 1000:
             break
         ultimo = linhas[-1]["id"]
+    return out
+
+
+def _identificadores(raw, sistema: str, perfis: set[str]) -> set[str]:
+    ids = sorted(perfis)
+    out: set[str] = set()
+    for i in range(0, len(ids), 200):
+        res = (raw.table("id_externo").select("identificador").eq("sistema", sistema)
+               .in_("profile_id", ids[i:i + 200]).execute())
+        out |= {r["identificador"] for r in res.data or []}
     return out
 
 
@@ -821,6 +831,13 @@ def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
             BASE, coletar_bronze_discursos_senado as coletar,
             processar_discursos_senado_para_prata as processar)
         alvos = _senadores_das_legislaturas(legislaturas_do_ano(ano))
+    sistema = "camara" if casa == "camara" else "senado"
+    banco = _discursos_banco(raw, casa, ano)
+    # A lista por legislatura da fonte omite gente (José Medeiros, senador 5112,
+    # tem 100 discursos em 2018 e não está na lista do Senado de 2015–2027): quem
+    # já tem discurso no banco no ano também é consultado.
+    extras = _identificadores(raw, sistema, {l["profile_id"] for l in banco.values()})
+    alvos = sorted(set(alvos) | extras)
 
     def _um(pid: str):
         b = coletar(ClienteHttpUrllib(timeout=60), pid,
@@ -844,17 +861,15 @@ def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
 
     fonte = {d["id_fonte"]: d for ds in prata_de.values() for d in ds}
     dono = {d["id_fonte"]: pid for pid, ds in prata_de.items() for d in ds}
-    banco = _discursos_banco(raw, casa, ano)
     cmp = comparar_discursos(fonte, banco)
     lookup = lookup_id_externo(banco_sb)
-    sistema = "camara" if casa == "camara" else "senado"
     sem_perfil = {pid for pid in prata_de if lookup(sistema, pid) is None}
     faltam_sem_perfil = [k for k in cmp["faltam"] if dono[k] in sem_perfil]
     faltam_com_perfil = [k for k in cmp["faltam"] if dono[k] not in sem_perfil]
 
     rot = "Câmara" if casa == "camara" else "Senado"
-    out = [_linha(f"{rot} discursos ({len(alvos)} parlamentares das legislaturas "
-                  f"{'/'.join(map(str, legislaturas_do_ano(ano)))})", len(fonte), len(banco))]
+    out = [_linha(f"{rot} discursos ({len(alvos)} parlamentares: legislaturas "
+                  f"{'/'.join(map(str, legislaturas_do_ano(ano)))} + quem tem discurso no banco)", len(fonte), len(banco))]
     if erros:
         out.append(f"- ❌ {len(erros)} parlamentares sem resposta da API; ex.: {erros[0]}")
     if quarentena:
