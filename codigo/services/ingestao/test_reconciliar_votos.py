@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    comparar_autorias,
     comparar_discursos,
     sem_os_perfis,
     legislaturas_do_ano,
@@ -165,6 +166,28 @@ class DiscursosTest(unittest.TestCase):
     def test_sem_falha_tudo_e_conferido(self):
         banco = {"1:a": {"profile_id": "p1"}}
         self.assertEqual(sem_os_perfis(banco, set()), banco)
+
+
+class AutoriasTest(unittest.TestCase):
+    def _a(self, nome, perfil):
+        return {"autor_nome": nome, "perfil_id": perfil}
+
+    def test_igual_nao_acusa_nada(self):
+        f = {("p", 1): self._a("Fulano", "x"), ("p", 2): self._a("Executivo", None)}
+        r = comparar_autorias(f, dict(f))
+        self.assertEqual(sum(len(v) for v in r.values()), 0)
+
+    def test_faltam_e_sobram_por_ordem(self):
+        r = comparar_autorias({("p", 1): self._a("A", None)}, {("p", 2): self._a("A", None)})
+        self.assertEqual((r["faltam"], r["sobram"]), ([("p", 1)], [("p", 2)]))
+
+    def test_parlamentar_sem_ligacao_ao_perfil(self):
+        r = comparar_autorias({("p", 1): self._a("A", "x")}, {("p", 1): self._a("A", None)})
+        self.assertEqual(r["perfil"], [("p", 1)])
+
+    def test_perfil_errado_e_outro_autor(self):
+        r = comparar_autorias({("p", 1): self._a("A", "x")}, {("p", 1): self._a("B", "y")})
+        self.assertEqual((r["nome"], r["perfil"]), ([("p", 1)], [("p", 1)]))
 
 
 if __name__ == "__main__":
