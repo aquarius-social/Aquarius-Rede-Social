@@ -25,6 +25,10 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
                 (`eventosPresencaDeputados-{ano}.csv`) × sessao/presenca; com
                 reparar, grava sessões faltantes e rebusca a presença (API) das
                 sessões sem presença ou com presentes a menos (upsert).
+  discursos / senado_discursos — não há arquivo anual: API por parlamentar, de
+                TODOS os que exerceram nas legislaturas do ano × banco (ids nos
+                dois sentidos, faltantes de quem não tem perfil à parte, link do
+                inteiro teor publicado depois); com reparar, regrava (upsert).
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -734,6 +738,186 @@ def ceaps(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
 
 # -----------------------------------------------------------------------------
 
+
+# -----------------------------------------------------------------------------
+# Discursos — não há arquivo anual; a referência é a API, por parlamentar, de
+# TODOS os que exerceram mandato nas legislaturas que cobrem o ano (a coleta
+# diária só percorre os parlamentares em exercício — quem saiu não é relido).
+
+def legislaturas_do_ano(ano: int) -> list[int]:
+    """Legislaturas com dias no ano. A 55ª começou em 01/02/2015 e cada uma dura
+    4 anos: janeiro do ano de posse ainda é da legislatura anterior."""
+    atual = 55 + (ano - 2015) // 4
+    return [atual - 1, atual] if (ano - 2015) % 4 == 0 else [atual]
+
+
+def comparar_discursos(fonte: dict[str, dict], banco: dict[str, dict]) -> dict[str, list[str]]:
+    """faltam: na fonte, não no banco. sobram: no banco, não na fonte.
+    url_texto: a fonte publica o link do inteiro teor e o banco tem outro/nenhum
+    (a fonte publica o link dias depois do discurso — retrato velho)."""
+    faltam = sorted(k for k in fonte if k not in banco)
+    sobram = sorted(k for k in banco if k not in fonte)
+    url = sorted(k for k in fonte if k in banco and fonte[k].get("url_texto")
+                 and fonte[k].get("url_texto") != banco[k].get("url_texto"))
+    return {"faltam": faltam, "sobram": sobram, "url_texto": url}
+
+
+def _json_com_retry(url: str, tentativas: int = 5):
+    import json
+    for i in range(tentativas):
+        try:
+            req = urllib.request.Request(url, headers={**UA, "Accept": "application/json"})
+            return json.load(urllib.request.urlopen(req, timeout=120))
+        except Exception:  # noqa: BLE001 — 504/timeout da fonte são comuns
+            if i == tentativas - 1:
+                raise
+            time.sleep(10 * (i + 1))
+
+
+def sem_os_perfis(banco: dict[str, dict], perfis: set[str]) -> dict[str, dict]:
+    """Discursos do banco que dá para conferir: tira os de parlamentares cuja
+    consulta à API falhou (sem referência, ausência ≠ sobra)."""
+    return {k: v for k, v in banco.items() if v.get("profile_id") not in perfis}
+
+
+def _deputados_das_legislaturas(legs: list[int]) -> list[str]:
+    import json
+    ids: set[str] = set()
+    for leg in legs:
+        pagina = 1
+        while True:
+            dados = _json_com_retry(
+                f"https://dadosabertos.camara.leg.br/api/v2/deputados?idLegislatura={leg}"
+                f"&itens=100&pagina={pagina}")["dados"]
+            ids |= {str(d["id"]) for d in dados}
+            if len(dados) < 100:
+                break
+            pagina += 1
+    return sorted(ids)
+
+
+def _senadores_das_legislaturas(legs: list[int]) -> list[str]:
+    import json
+    corpo = _json_com_retry(
+        f"https://legis.senado.leg.br/dadosabertos/senador/lista/legislatura/{min(legs)}/{max(legs)}")
+    parl = corpo["ListaParlamentarLegislatura"]["Parlamentares"]["Parlamentar"]
+    parl = parl if isinstance(parl, list) else [parl]
+    return sorted({str(p["IdentificacaoParlamentar"]["CodigoParlamentar"]) for p in parl})
+
+
+def _discursos_banco(raw, casa: str, ano: int) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    ultimo = None
+    while True:
+        q = (raw.table("discurso").select("id,id_fonte,url_texto,profile_id").eq("casa", casa)
+             .gte("data", f"{ano}-01-01").lte("data", f"{ano}-12-31").order("id").limit(1000))
+        if ultimo is not None:
+            q = q.gt("id", ultimo)
+        linhas = q.execute().data or []
+        for l in linhas:
+            out[l["id_fonte"]] = l
+        if len(linhas) < 1000:
+            break
+        ultimo = linhas[-1]["id"]
+    return out
+
+
+def _identificadores(raw, sistema: str, perfis: set[str]) -> set[str]:
+    ids = sorted(perfis)
+    out: set[str] = set()
+    for i in range(0, len(ids), 200):
+        res = (raw.table("id_externo").select("identificador").eq("sistema", sistema)
+               .in_("profile_id", ids[i:i + 200]).execute())
+        out |= {r["identificador"] for r in res.data or []}
+    return out
+
+
+def discursos(raw, banco_sb, ano: int, casa: str, reparar: bool) -> list[str]:
+    from concurrent.futures import ThreadPoolExecutor
+    from persistencia.repositorio import lookup_id_externo, salvar_discursos
+    from pipeline.http import ClienteHttpUrllib
+    if casa == "camara":
+        from camara.discursos import (
+            BASE, coletar_bronze_discursos as coletar,
+            processar_discursos_para_prata as processar)
+        alvos = _deputados_das_legislaturas(legislaturas_do_ano(ano))
+    else:
+        from senado.discursos import (
+            BASE, coletar_bronze_discursos_senado as coletar,
+            processar_discursos_senado_para_prata as processar)
+        alvos = _senadores_das_legislaturas(legislaturas_do_ano(ano))
+    sistema = "camara" if casa == "camara" else "senado"
+    banco = _discursos_banco(raw, casa, ano)
+    # A lista por legislatura da fonte omite gente (José Medeiros, senador 5112,
+    # tem 100 discursos em 2018 e não está na lista do Senado de 2015–2027): quem
+    # já tem discurso no banco no ano também é consultado.
+    extras = _identificadores(raw, sistema, {l["profile_id"] for l in banco.values()})
+    alvos = sorted(set(alvos) | extras)
+
+    def _um(pid: str):
+        b = coletar(ClienteHttpUrllib(timeout=60), pid,
+                    data_inicio=f"{ano}-01-01", data_fim=f"{ano}-12-31")
+        return pid, processar(b, pid)
+
+    erros: list[str] = []
+    sem_resposta: set[str] = set()
+    prata_de: dict[str, list[dict]] = {}
+    quarentena = 0
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futuros = {ex.submit(_um, pid): pid for pid in alvos}
+        for f, alvo in futuros.items():
+            try:
+                pid, r = f.result()
+            except Exception as e:  # noqa: BLE001 — parlamentar que falha é listado
+                erros.append(f"{type(e).__name__}: {str(e)[:80]}")
+                sem_resposta.add(alvo)
+                continue
+            if r.aprovados:
+                prata_de[pid] = r.aprovados
+            quarentena += len(r.quarentena)
+
+    fonte = {d["id_fonte"]: d for ds in prata_de.values() for d in ds}
+    dono = {d["id_fonte"]: pid for pid, ds in prata_de.items() for d in ds}
+    lookup = lookup_id_externo(banco_sb)
+    # Quem a API não respondeu (503) não tem referência: seus discursos no banco
+    # NÃO são sobra (2024: 64 falsas sobras de 6 deputados sem resposta).
+    perfis_sem_resposta = {lookup(sistema, pid) for pid in sem_resposta} - {None}
+    banco_conferivel = sem_os_perfis(banco, perfis_sem_resposta)
+    cmp = comparar_discursos(fonte, banco_conferivel)
+    sem_perfil = {pid for pid in prata_de if lookup(sistema, pid) is None}
+    faltam_sem_perfil = [k for k in cmp["faltam"] if dono[k] in sem_perfil]
+    faltam_com_perfil = [k for k in cmp["faltam"] if dono[k] not in sem_perfil]
+
+    rot = "Câmara" if casa == "camara" else "Senado"
+    out = [_linha(f"{rot} discursos ({len(alvos)} parlamentares: legislaturas "
+                  f"{'/'.join(map(str, legislaturas_do_ano(ano)))} + quem tem discurso no banco)", len(fonte), len(banco_conferivel))]
+    if erros:
+        out.append(f"- ❌ {len(erros)} parlamentares sem resposta da API (fora da conta; "
+                   f"{len(banco) - len(banco_conferivel)} discursos deles no banco não "
+                   f"conferidos); ex.: {erros[0]}")
+    if quarentena:
+        out.append(f"- {quarentena} itens da fonte recusados pelo portão (sem data/id)")
+    if faltam_com_perfil:
+        out.append(f"- faltam {len(faltam_com_perfil)} de parlamentares COM perfil; "
+                   f"ex.: {', '.join(faltam_com_perfil[:6])}")
+    if faltam_sem_perfil:
+        n_disc = Counter(dono[k] for k in faltam_sem_perfil)
+        out.append(f"- faltam {len(faltam_sem_perfil)} de {len(n_disc)} parlamentares SEM "
+                   f"perfil no banco; ex.: {', '.join(f'{p} ({n})' for p, n in n_disc.most_common(6))}")
+    if cmp["sobram"]:
+        out.append(f"- ⚠️ sobram {len(cmp['sobram'])} no banco (fora da API); "
+                   f"ex.: {', '.join(cmp['sobram'][:6])}")
+    if cmp["url_texto"]:
+        out.append(f"- {len(cmp['url_texto'])} com link do inteiro teor desatualizado no banco")
+    if reparar and (faltam_com_perfil or cmp["url_texto"]):
+        precisa = {dono[k] for k in faltam_com_perfil + cmp["url_texto"]}
+        n = sum(salvar_discursos(banco_sb, prata_de[pid], lookup,
+                                 source=f"{casa}.discursos", source_url=BASE)
+                for pid in sorted(precisa))
+        out.append(f"- **reparo:** {n} discursos regravados ({len(precisa)} parlamentares)")
+    return out
+
+
 def _linha(rotulo: str, fonte: int, banco: int) -> str:
     d = banco - fonte
     pct = (100.0 * d / fonte) if fonte else 0.0
@@ -755,7 +939,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -764,6 +948,10 @@ def main() -> None:
     # registra presença depois fica de fora (85597: 315 no banco, 495 na fonte).
     # Rebuscar é upsert da própria fonte — seguro para a rodada mensal.
     reparar_pres = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_PRESENCAS") == "1"
+
+    # Discursos: upsert da própria fonte (faltantes de quem tem perfil e link do
+    # inteiro teor que a fonte publicou depois) — seguro para a rodada mensal.
+    reparar_disc = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_DISCURSOS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -779,6 +967,10 @@ def main() -> None:
                     saida += presencas_camara(raw, BancoSupabase(raw), ano, tmp, reparar_pres)
                 elif parte == "senado_votacoes":
                     saida += senado_votacoes(raw, BancoSupabase(raw), ano, reparar)
+                elif parte in ("discursos", "senado_discursos"):
+                    saida += discursos(raw, BancoSupabase(raw), ano,
+                                       "camara" if parte == "discursos" else "senado",
+                                       reparar_disc)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

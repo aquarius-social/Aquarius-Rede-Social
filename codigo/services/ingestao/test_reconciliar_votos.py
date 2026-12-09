@@ -4,6 +4,9 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    comparar_discursos,
+    sem_os_perfis,
+    legislaturas_do_ano,
     _norm_ts, classificar_resposta, presentes_do_arquivo, sessoes_plenario_do_arquivo, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
 
 
@@ -125,6 +128,43 @@ class TestPresencasArquivo(unittest.TestCase):
                   {"idEvento": "1", "idDeputado": "11"}, {"idEvento": "9", "idDeputado": "10"},
                   {"idEvento": "1", "idDeputado": ""}]
         self.assertEqual(presentes_do_arquivo(linhas, {"1"}), Counter({"1": 2}))
+
+
+class DiscursosTest(unittest.TestCase):
+    def test_ano_de_posse_cobre_duas_legislaturas(self):
+        self.assertEqual(legislaturas_do_ano(2019), [55, 56])
+        self.assertEqual(legislaturas_do_ano(2023), [56, 57])
+
+    def test_ano_comum_cobre_uma(self):
+        self.assertEqual(legislaturas_do_ano(2018), [55])
+        self.assertEqual(legislaturas_do_ano(2021), [56])
+        self.assertEqual(legislaturas_do_ano(2026), [57])
+
+    def test_faltam_e_sobram_nos_dois_sentidos(self):
+        fonte = {"1:a": {}, "1:b": {}}
+        banco = {"1:b": {}, "1:c": {}}
+        r = comparar_discursos(fonte, banco)
+        self.assertEqual((r["faltam"], r["sobram"]), (["1:a"], ["1:c"]))
+
+    def test_link_publicado_depois_e_desatualizado(self):
+        fonte = {"x": {"url_texto": "u"}, "y": {"url_texto": "u"}}
+        banco = {"x": {"url_texto": None}, "y": {"url_texto": "u"}}
+        self.assertEqual(comparar_discursos(fonte, banco)["url_texto"], ["x"])
+
+    def test_fonte_sem_link_nao_conta_como_divergencia(self):
+        # A fonte ainda não publicou o inteiro teor: o banco não está atrasado.
+        fonte = {"x": {"url_texto": None}}
+        banco = {"x": {"url_texto": None}}
+        self.assertEqual(comparar_discursos(fonte, banco)["url_texto"], [])
+
+    def test_sem_resposta_da_api_nao_vira_sobra(self):
+        banco = {"1:a": {"profile_id": "p1"}, "2:a": {"profile_id": "p2"}}
+        r = comparar_discursos({}, sem_os_perfis(banco, {"p1"}))
+        self.assertEqual(r["sobram"], ["2:a"])
+
+    def test_sem_falha_tudo_e_conferido(self):
+        banco = {"1:a": {"profile_id": "p1"}}
+        self.assertEqual(sem_os_perfis(banco, set()), banco)
 
 
 if __name__ == "__main__":
