@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias e emendas defasadas
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias, emendas e órgãos defasados
 
 concurrency:
   group: reconciliacao
@@ -73,4 +73,7 @@ jobs:
           # Sempre: rede de segurança da recarga semanal de emendas (o agendamento de
           # quarta atrasou ~15 h em 2026-12-09). Upsert do zip oficial; sobras só listadas.
           AQUARIUS_RECONC_REPARAR_EMENDAS: '1'
+          # Sempre: participação em órgão que a carga semanal (só a legislatura vigente)
+          # não relê; data de fim e lideranças religadas. Upsert; sobras só listadas.
+          AQUARIUS_RECONC_REPARAR_ORGAOS: '1'
         run: python run_reconciliar.py
