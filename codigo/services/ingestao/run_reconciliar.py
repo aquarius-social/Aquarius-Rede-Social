@@ -1282,17 +1282,17 @@ def orgaos_senado(raw, ano: int, reparar: bool) -> list[str]:
     return out
 
 
-def liderancas_atual(raw, ano: int) -> list[str]:
+def liderancas_atual(raw, ano: int, reparar: bool = False) -> list[str]:
     """Fotografia: a carga já tira o que saiu. Confere ids e o perfil ligado."""
     from pipeline.coletor import PoliticaRetry, obter_com_retry
     from pipeline.http import ClienteHttpUrllib
     from run_autorias import _mapa_perfis
-    from senado.liderancas import URL, liderancas
+    from senado.liderancas import URL, liderancas, resolver_perfil
     if ano != int(_hoje()[:4]):
         return []
     lids = liderancas(obter_com_retry(ClienteHttpUrllib(timeout=60), URL, politica=PoliticaRetry()))
     perfis = {"camara": _mapa_perfis(raw, "camara"), "senado": _mapa_perfis(raw, "senado")}
-    fonte = {l["codigo_fonte"]: perfis[l["sistema"]].get(l["id_parlamentar_fonte"]) for l in lids}
+    fonte = {l["codigo_fonte"]: resolver_perfil(l, perfis) for l in lids}
     banco = {r["codigo_fonte"]: r["perfil_id"] for r in _paginar(
         lambda: raw.table("lideranca").select("id,codigo_fonte,perfil_id"))}
     out = [_linha("Lideranças (fotografia atual)", len(fonte), len(banco))]
@@ -1304,6 +1304,10 @@ def liderancas_atual(raw, ano: int) -> list[str]:
                      (perfil, "ligadas a perfil diferente do que o id da fonte resolve")):
         if lst:
             out.append(f"- {len(lst)} {txt}; ex.: {', '.join(lst[:5])}")
+    if reparar and perfil:
+        from run_orgaos import carregar_liderancas
+        carregar_liderancas(raw)   # fotografia inteira de novo, com a resolução corrigida
+        out.append(f"- **reparo:** lideranças recarregadas ({len(perfil)} religadas)")
     if sem:
         out.append(f"- {len(sem)} líderes sem perfil no banco; ex.: "
                    f"{', '.join(l['nome_parlamentar'] + ' (' + l['casa'] + ')' for l in sem[:6])}")
@@ -1385,7 +1389,7 @@ def main() -> None:
                 elif parte == "senado_orgaos":
                     saida += orgaos_senado(raw, ano, reparar_org)
                 elif parte == "liderancas":
-                    saida += liderancas_atual(raw, ano)
+                    saida += liderancas_atual(raw, ano, reparar_org)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":
