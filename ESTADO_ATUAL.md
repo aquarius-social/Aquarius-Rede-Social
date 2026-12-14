@@ -7,6 +7,39 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Órgãos e lideranças fecham com a fonte — 2026-12-14 (prevalece sobre os blocos abaixo)
+
+Conferência nova em `run_reconciliar.py` (partes `orgaos`, `senado_orgaos`, `liderancas`),
+com reparo mensal sempre ligado (`AQUARIUS_RECONC_REPARAR_ORGAOS=1`).
+
+| Recorte | Fonte | Banco | Situação |
+|---|---|---|---|
+| Câmara L55 (`orgaosDeputados-L55.csv`) | 17.806 | 17.806 | exato |
+| Câmara L56 | 14.517 | 14.517 | exato |
+| Câmara L57 | 13.418 | 13.418 | exato |
+| Senado (`/senador/{cod}/comissoes`) | 15.930 | 15.930 | exato; 8 datas de fim corrigidas |
+| Lideranças (Câmara+Senado+CN) | 292 | 292 | exato; 25 religadas ao perfil certo |
+
+**Achados e correções:**
+- **Faltavam 184 participações da Câmara** (131 em L55, 53 em L56). Foram regravadas.
+- **Bug da própria conferência:** a mesma participação (órgão, deputado, cargo, início) aparece em
+  dois arquivos de legislatura. São 133 entre L55 e L56, 53 entre L56 e L57 e 1 entre L55 e L57, com
+  data de fim idêntica. Filtrar o banco por `source_url` fazia o reparo de um arquivo "tirar" a linha
+  do outro. Agora a conta é feita pela chave (`banco_do_arquivo`).
+- **Lideranças de senador ex-deputado** (Paulo Paim, Magno Malta, Plínio Valério…) eram resolvidas pelo
+  `codigoDeputado` antigo, que não tem perfil, e ficavam sem perfil. A casa da liderança agora
+  define a ordem dos ids (`senado/liderancas.py::resolver_perfil`).
+- **Sem perfil, ainda:**
+  - José Medeiros (`codigoParlamentar` 6174): 2 lideranças, CD e CN.
+  - 2 linhas dos arquivos L55/L56: Cláudio Diaz (141057) e Antônio Roberto (141390). São
+    ex-deputados das legislaturas 53/54, sem mandato em 2018–2026. A exclusão é correta.
+- **Emenda 0060 retirada:** a emenda 202671280011 voltou à fonte em 2026-12-14 (ver bloco de emendas).
+
+**Débito aberto (identidade):** cerca de 40 pessoas têm um perfil de deputado e outro de senador
+separados (Aécio Neves, Gleisi Hoffmann, Rodrigo Pacheco, José Medeiros 204472 × sen-5112…). Há
+homônimos (Bebeto, Pedro Chaves), por isso não dá para fundir por nome. Isso fica para uma frente de
+identidade própria.
+
 ## ✅ Emendas fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 Download em massa do Portal da Transparência × `emenda`: chave (código, linha), soma e
