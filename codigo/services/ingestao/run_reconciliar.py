@@ -1188,7 +1188,7 @@ def comparar_membros(fonte: dict[tuple, dict], banco: dict[tuple, dict], hoje: s
 def _membros_banco(raw, casa: str, **filtro) -> dict[tuple, dict]:
     def q():
         x = raw.table("orgao_membro").select(
-            "id,orgao_id_fonte,perfil_id,cargo,data_inicio,data_fim").eq("casa", casa)
+            "id,orgao_id_fonte,perfil_id,cargo,data_inicio,data_fim,source_url").eq("casa", casa)
         for k, v in filtro.items():
             x = x.eq(k, v)
         return x
@@ -1205,6 +1205,18 @@ def _relatar_membros(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]
             ex = ", ".join(f"{o}/{c}/{d}" for o, _, c, d in cmp[k][:4])
             out.append(f"- {len(cmp[k]):,} {txt}; ex.: {ex}")
     return out
+
+
+def banco_do_arquivo(banco_todo: dict, fonte: dict, url: str) -> dict:
+    """Linhas do banco que respondem por um arquivo de legislatura.
+
+    A mesma participação (órgão, deputado, cargo, início) aparece em mais de um
+    arquivo orgaosDeputados-L{n} (ex.: posse de 2019-01-09 em L55 e L56). O
+    upsert grava o source_url do último arquivo lido, então filtrar o banco por
+    source_url faz a linha "sumir" de uma legislatura e "faltar" de novo a cada
+    reparo. Conta-se pela chave: vale a linha que tem chave do arquivo, e as que
+    carimbam este arquivo mas não estão nele (sobras de verdade)."""
+    return {k: r for k, r in banco_todo.items() if k in fonte or r.get("source_url") == url}
 
 
 def orgaos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
@@ -1226,7 +1238,7 @@ def orgaos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
         for m in membros if m["id_parlamentar_fonte"] in perfis])
     sem_perfil = sum(1 for m in membros if m["id_parlamentar_fonte"] not in perfis)
     fonte = {chave_membro(l): l for l in linhas}
-    banco = _membros_banco(raw, "camara", source_url=url)
+    banco = banco_do_arquivo(_membros_banco(raw, "camara"), fonte, url)
     cmp = comparar_membros(fonte, banco, _hoje())
     out = _relatar_membros(f"Câmara L{leg}", fonte, banco, cmp)
     if sem_perfil:

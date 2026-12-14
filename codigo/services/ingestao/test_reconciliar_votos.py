@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    banco_do_arquivo,
     comparar_autorias,
     comparar_discursos,
     comparar_emendas,
@@ -225,6 +226,18 @@ class EmendasTest(unittest.TestCase):
 
 
 class OrgaosTest(unittest.TestCase):
+    def test_chave_em_dois_arquivos_conta_mesmo_com_source_url_do_outro(self):
+        k = ("537239", "p1", "Titular", "2019-01-09")
+        banco = {k: {"source_url": "L56"}}
+        self.assertEqual(set(banco_do_arquivo(banco, {k: {}}, "L55")), {k})
+
+    def test_linha_de_outro_arquivo_fora_da_chave_nao_entra(self):
+        k = ("1", "p1", "Titular", "2019-01-09")
+        sobra = ("2", "p2", "Suplente", "2018-01-01")
+        banco = {k: {"source_url": "L56"}, sobra: {"source_url": "L55"}}
+        self.assertEqual(set(banco_do_arquivo(banco, {}, "L56")), {k})
+        self.assertEqual(set(banco_do_arquivo(banco, {}, "L55")), {sobra})
+
     def test_cada_legislatura_uma_vez(self):
         anos = {a: legislatura_conferida_no_ano(a) for a in range(2018, 2027)}
         self.assertEqual({a: l for a, l in anos.items() if l}, {2018: 55, 2019: 56, 2023: 57})
