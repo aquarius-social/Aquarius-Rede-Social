@@ -7,6 +7,8 @@ from run_reconciliar import (
     comparar_autorias,
     comparar_discursos,
     comparar_emendas,
+    comparar_membros,
+    legislatura_conferida_no_ano,
     sem_os_perfis,
     legislaturas_do_ano,
     _norm_ts, classificar_resposta, presentes_do_arquivo, sessoes_plenario_do_arquivo, comparar_votos, download_completo, esperado_senado, contar_votos_arquivo, data_hora_divergente, sobras)
@@ -220,6 +222,31 @@ class EmendasTest(unittest.TestCase):
     def test_chave_da_linha_distingue_sem_informacao(self):
         r = comparar_emendas({("Sem informação", "a"): self._e()}, {("Sem informação", "b"): self._e()})
         self.assertEqual((r["faltam"], r["sobram"]), ([("Sem informação", "a")], [("Sem informação", "b")]))
+
+
+class OrgaosTest(unittest.TestCase):
+    def test_cada_legislatura_uma_vez(self):
+        anos = {a: legislatura_conferida_no_ano(a) for a in range(2018, 2027)}
+        self.assertEqual({a: l for a, l in anos.items() if l}, {2018: 55, 2019: 56, 2023: 57})
+
+    def test_sobra_sem_fim_aparece_como_vigente(self):
+        fonte = {("o", "p", "Titular", "2023-03-01"): {"data_fim": None}}
+        banco = {("o", "p", "Titular", "2023-02-01"): {"data_fim": None},
+                 ("o", "p", "Suplente", "2020-01-01"): {"data_fim": "2021-01-01"}}
+        r = comparar_membros(fonte, banco, "2026-12-14")
+        self.assertEqual(r["faltam"], [("o", "p", "Titular", "2023-03-01")])
+        self.assertEqual(r["sobram_vigentes"], [("o", "p", "Titular", "2023-02-01")])
+        self.assertEqual(len(r["sobram"]), 2)
+
+    def test_fonte_encerrou_e_banco_nao(self):
+        k = ("o", "p", "Titular", "2023-03-01")
+        r = comparar_membros({k: {"data_fim": "2024-05-01"}}, {k: {"data_fim": None}}, "2026-12-14")
+        self.assertEqual(r["fim"], [k])
+
+    def test_data_do_banco_com_hora_igual(self):
+        k = ("o", "p", "Titular", "2023-03-01")
+        r = comparar_membros({k: {"data_fim": "2024-05-01"}}, {k: {"data_fim": "2024-05-01"}}, "2026-12-14")
+        self.assertEqual(sum(len(v) for v in r.values()), 0)
 
 
 if __name__ == "__main__":
