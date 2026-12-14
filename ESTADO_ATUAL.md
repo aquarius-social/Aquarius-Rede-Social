@@ -10,10 +10,16 @@ Atualização: 2026-12-09.
 ## ✅ Emendas fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 Download em massa do Portal da Transparência × `emenda`: chave (código, linha), soma e
-valor de cada estágio, autor ligado. 2018–2026 idênticos à fonte (publicada em 12-07),
-no centavo, exceto 1 emenda de 2026 que SAIU da fonte (202671280011, Bancada de
-Tocantins, R$ 18.373.946,00 empenhados, gravada em agosto) — migration **0060**
-(quarentena + remoção, padrão da 0036) **AGUARDANDO aprovação**.
+valor de cada estágio, autor ligado. 2018–2026 idênticos à fonte, no centavo.
+
+**Atualização 2026-12-14 — a fonte OSCILA; não remover emenda por ausência numa versão.**
+202671280011 (Bancada de Tocantins, R$ 18,4 mi) faltava no arquivo de 12-07 e VOLTOU
+no de 12-14 com o mesmo valor; 4 das 14 emendas que a **0036** tirou (mesmo raciocínio:
+"sumiu do arquivo = empenho anulado") também voltaram (202620830002, 202628550011,
+202637580009, 202643300017). A 0060 proposta foi **retirada sem aplicar**. As 4 voltam
+pelo reparo (upsert do arquivo); o payload delas continua na `quarentena`. Regra daqui
+em diante: sobra de emenda só é listada pela reconciliação, nunca apagada; remoção só
+depois de ausente em várias versões seguidas e com aprovação.
 
 - O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) **não disparou
   em 2026-12-09** — o GitHub não registrou nenhuma execução agendada. Reparo: 694
