@@ -71,6 +71,6 @@ jobs:
           # é conferido contra o id da fonte (upsert, 2026-12-09).
           AQUARIUS_RECONC_REPARAR_AUTORIAS: '1'
           # Sempre: rede de segurança da recarga semanal de emendas (o agendamento de
-          # quarta não disparou em 2026-12-09). Upsert do zip oficial; sobras só listadas.
+          # quarta atrasou ~15 h em 2026-12-09). Upsert do zip oficial; sobras só listadas.
           AQUARIUS_RECONC_REPARAR_EMENDAS: '1'
         run: python run_reconciliar.py

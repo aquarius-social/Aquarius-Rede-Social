@@ -21,10 +21,11 @@ pelo reparo (upsert do arquivo); o payload delas continua na `quarentena`. Regra
 em diante: sobra de emenda só é listada pela reconciliação, nunca apagada; remoção só
 depois de ausente em várias versões seguidas e com aprovação.
 
-- O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) **não disparou
-  em 2026-12-09** — o GitHub não registrou nenhuma execução agendada. Reparo: 694
-  emendas regravadas (20 novas, restos a pagar atualizados). A rodada mensal agora
-  repara emendas sempre (`AQUARIUS_RECONC_REPARAR_EMENDAS=1`) como rede de segurança.
+- O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) disparou com
+  ~15 h de ATRASO (2026-12-10 00:08 UTC; na medição de 12-09 ainda não tinha rodado —
+  o GitHub atrasa agendamentos). Reparo: 694 emendas regravadas (20 novas, restos a
+  pagar atualizados). A rodada mensal agora repara emendas sempre
+  (`AQUARIUS_RECONC_REPARAR_EMENDAS=1`) como rede de segurança.
 - 14 emendas (R$ 30,8 mi, 2020 e 2023) de 3 comissões do SENADO (códigos de autor
   5029, 5035, 5039) sem perfil de órgão — não atribuem dinheiro a pessoa errada.
 
