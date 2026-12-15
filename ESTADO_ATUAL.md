@@ -42,8 +42,17 @@ mesmo acontece com Gleisi, Aécio, Lindbergh, Tereza Cristina e outros.
     primeira rodada foram 1.252 perfis.
   - Lista pares deputado×senador ainda não fundidos; não funde sozinha.
 
-**Fora do alcance:** 60 perfis de senador não têm data de nascimento e não podem ser cruzados. Se
-houver mais pessoas partidas, estão entre eles.
+**Os 60 senadores sem nascimento (conferido em 2026-12-15):**
+- O Senado não publica nascimento para eles: são suplentes que nunca assumiram.
+- Os 60 perfis são cascas vazias. Estão inativos, sem mandato e sem nenhum dado, e ficam fora de
+  `parlamentar_publico`, então não aparecem no app.
+- Pelo nome civil completo, 3 batem com deputados, e o estado do mandato confere nos 3: Nestor
+  Duarte (BA), Pedro Tonelli (PR) e Cesar Souza (SC).
+- Só Cesar Souza tem perfil de deputado no banco. A **0063** passa o código do Senado dele para
+  esse perfil, para que, se ele assumir a cadeira, os dados não caiam numa casca. **Pendente de
+  aplicação.**
+- A conferência mensal `identidade` agora lista à parte o senador sem nascimento que tem o mesmo
+  nome civil completo de um deputado (3+ nomes), para conferir à mão; nunca funde sozinha.
 
 ## ✅ Eventos (agenda) fecham com a fonte — 2026-12-15 (prevalece sobre os blocos abaixo)
 
