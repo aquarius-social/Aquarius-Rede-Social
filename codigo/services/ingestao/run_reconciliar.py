@@ -310,14 +310,14 @@ def classificar_resposta(status: int | None) -> str:
     return "indeterminado"
 
 
-def _estado_na_api(ids: list[str]) -> dict[str, str]:
+def _estado_na_api(ids: list[str], recurso: str = "votacoes") -> dict[str, str]:
     from pipeline.coletor import ErroFalha, ErroInstabilidade, PoliticaRetry, obter_com_retry
     from pipeline.http import ClienteHttpUrllib
     http, pol = ClienteHttpUrllib(), PoliticaRetry()
     out: dict[str, str] = {}
     for v in ids:
         try:
-            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/votacoes/{v}",
+            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/{recurso}/{v}",
                             politica=pol)
             out[v] = classificar_resposta(200)
         except ErroFalha as e:
@@ -1391,12 +1391,24 @@ def eventos_camara_do_arquivo(eventos, eventos_orgaos) -> dict[str, dict]:
     return out
 
 
+def separar_sobras_pela_api(sobram: list[str], estado: dict[str, str]) -> dict[str, list[str]]:
+    """O arquivo anual da Câmara omite eventos que a API publica (Secretaria da
+    Mulher, 'EVENTOS', testes de painel): só é sobra o que a API dá 404."""
+    return {"sobram": [k for k in sobram if estado.get(k) == "removida"],
+            "so_na_api": [k for k in sobram if estado.get(k) == "existe"],
+            "sem_resposta": [k for k in sobram if estado.get(k) not in ("removida", "existe")]}
+
+
 def _relatar_eventos(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]:
-    out = [_linha(f"{rot} eventos", len(fonte), len(banco))]
+    # Eventos que só a API publica não entram na conta contra o arquivo.
+    out = [_linha(f"{rot} eventos", len(fonte),
+                  len(banco) - len(cmp.get("so_na_api", [])) - len(cmp.get("sem_resposta", [])))]
     for k, txt in (("faltam", "faltam no banco"), ("situacao", "com situação diferente da fonte"),
                    ("horario", "com horário de início diferente da fonte"),
-                   ("sobram", "⚠️ sobram no banco (fora da fonte)")):
-        if cmp[k]:
+                   ("sobram", "⚠️ sobram no banco (fora da fonte)"),
+                   ("so_na_api", "fora do arquivo anual, mas publicados na API (não é sobra)"),
+                   ("sem_resposta", "fora do arquivo; API sem resposta (indeterminado)")):
+        if cmp.get(k):
             out.append(f"- {len(cmp[k]):,} {txt}; ex.: {', '.join(cmp[k][:6])}")
     if cmp["situacao"]:
         par = Counter((banco[k].get("situacao"), fonte[k].get("situacao")) for k in cmp["situacao"])
@@ -1444,6 +1456,7 @@ def eventos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
     banco = _eventos_banco(raw, "camara", ano)
     banco.update(_eventos_por_id(raw, "camara", sorted(fonte.keys() - banco.keys())))
     cmp = comparar_eventos(fonte, banco)
+    cmp.update(separar_sobras_pela_api(cmp["sobram"], _estado_na_api(cmp["sobram"], "eventos")))
     out = _relatar_eventos(f"Câmara {ano}", fonte, banco, cmp)
     if reparar:
         out.append(_reparar_eventos(raw, payloads, cmp, transformar_evento, "camara.eventos",

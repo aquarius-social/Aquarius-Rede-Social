@@ -5,6 +5,7 @@ from collections import Counter
 
 from run_reconciliar import (
     comparar_eventos,
+    separar_sobras_pela_api,
     eventos_camara_do_arquivo,
     banco_do_arquivo,
     comparar_autorias,
@@ -298,3 +299,8 @@ class EventosTest(unittest.TestCase):
         self.assertEqual(list(p), ["9"])
         self.assertEqual(p["9"]["orgaos"], [{"id": "2001", "sigla": "CCJC"}])
         self.assertEqual(p["9"]["localCamara"], {"nome": "Plenário 4"})
+
+    def test_sobra_so_com_404_da_api(self):
+        r = separar_sobras_pela_api(["1", "2", "3"],
+                                    {"1": "existe", "2": "removida", "3": "indeterminado"})
+        self.assertEqual((r["sobram"], r["so_na_api"], r["sem_resposta"]), (["2"], ["1"], ["3"]))
