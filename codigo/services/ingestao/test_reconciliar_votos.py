@@ -5,6 +5,7 @@ from collections import Counter
 
 from run_reconciliar import (
     biografia_a_preencher,
+    candidatos_sem_nascimento,
     pares_partidos,
     comparar_eventos,
     linhas_de_correcao,
@@ -341,3 +342,15 @@ class IdentidadeTest(unittest.TestCase):
         perfil = {"nome_civil": "Já Gravado", "data_nascimento": None, "naturalidade_uf": None}
         csv_ = {"nomeCivil": "OUTRO", "dataNascimento": "1970-01-01", "ufNascimento": ""}
         self.assertEqual(biografia_a_preencher(perfil, csv_), {"data_nascimento": "1970-01-01"})
+
+    def test_suplente_sem_nascimento_com_nome_completo_igual_e_candidato(self):
+        dep = {"d": {"nome_civil": "CÉSAR ANTONIO DE SOUZA", "data_nascimento": "1957-11-08"}}
+        sen = {"s": {"nome_civil": "Cesar Antonio de Souza", "data_nascimento": None}}
+        self.assertEqual(candidatos_sem_nascimento(dep, sen), [("s", "d")])
+
+    def test_nome_curto_ou_senador_com_nascimento_nao_e_candidato(self):
+        dep = {"d": {"nome_civil": "Bebeto Silva", "data_nascimento": "1962-06-09"},
+               "e": {"nome_civil": "Ana Maria Souza", "data_nascimento": "1970-01-01"}}
+        sen = {"s": {"nome_civil": "Bebeto Silva", "data_nascimento": None},
+               "t": {"nome_civil": "Ana Maria Souza", "data_nascimento": "1980-01-01"}}
+        self.assertEqual(candidatos_sem_nascimento(dep, sen), [])

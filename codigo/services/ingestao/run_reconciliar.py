@@ -1544,6 +1544,20 @@ def pares_partidos(deputados: dict[str, dict], senadores: dict[str, dict]) -> li
     return sorted(out)
 
 
+def candidatos_sem_nascimento(deputados: dict[str, dict], senadores: dict[str, dict]) -> list[tuple[str, str]]:
+    """Senador SEM data de nascimento (a fonte não publica para suplente que
+    nunca assumiu) com o mesmo nome civil completo de um deputado. Só nome não
+    prova identidade: exige 3+ nomes e vai para conferência manual (0063 foi
+    conferida pelo estado do mandato), nunca para fusão automática."""
+    por_nome: dict[str, list[str]] = {}
+    for pid, d in deputados.items():
+        k = _nome_chave(d.get("nome_civil"))
+        if len(k.split()) >= 3:
+            por_nome.setdefault(k, []).append(pid)
+    return sorted((sid, did) for sid, s in senadores.items() if not s.get("data_nascimento")
+                  for did in por_nome.get(_nome_chave(s.get("nome_civil")), []) if did != sid)
+
+
 def biografia_a_preencher(perfil: dict, linha_csv: dict) -> dict:
     """Campos vazios do perfil que o deputados.csv oficial preenche."""
     mapa = {"nome_civil": "nomeCivil", "data_nascimento": "dataNascimento",
@@ -1584,6 +1598,11 @@ def identidade(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
                   f"outro de senador (nome civil + nascimento iguais)")
     for s_id, d_id in pares[:20]:
         out.append(f"  - {perfis[s_id]['nome']} (senador {s_id}) = {perfis[d_id]['nome']} (deputado {d_id})")
+    cand = candidatos_sem_nascimento(dep, sen)
+    if cand:
+        out.append(f"- {len(cand)} senador(es) sem nascimento com o nome civil de um deputado — conferir o estado à mão")
+        for s_id, d_id in cand[:20]:
+            out.append(f"  - {perfis[s_id]['nome_civil']} (senador {s_id}) ? deputado {d_id}")
     return out
 
 
