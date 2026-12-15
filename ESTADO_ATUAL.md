@@ -49,8 +49,8 @@ mesmo acontece com Gleisi, Aécio, Lindbergh, Tereza Cristina e outros.
 - Pelo nome civil completo, 3 batem com deputados, e o estado do mandato confere nos 3: Nestor
   Duarte (BA), Pedro Tonelli (PR) e Cesar Souza (SC).
 - Só Cesar Souza tem perfil de deputado no banco. A **0063** passa o código do Senado dele para
-  esse perfil, para que, se ele assumir a cadeira, os dados não caiam numa casca. **Pendente de
-  aplicação.**
+  esse perfil, para que, se ele assumir a cadeira, os dados não caiam numa casca. **Aplicada em
+  2026-12-15:** um perfil só, casca apagada; 50 perfis com as duas casas, 0 órfãos.
 - A conferência mensal `identidade` agora lista à parte o senador sem nascimento que tem o mesmo
   nome civil completo de um deputado (3+ nomes), para conferir à mão; nunca funde sozinha.
 
