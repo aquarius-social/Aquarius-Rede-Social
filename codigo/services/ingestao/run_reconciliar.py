@@ -36,6 +36,11 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   emendas     — Portal da Transparência (zip único) × emenda: chave (código, linha)
                 nos dois sentidos, soma e valor por estágio, autor ligado; com
                 reparar, regrava (upsert). Sobras só são listadas.
+  orgaos / senado_orgaos / liderancas — participações em órgãos: Câmara ×
+                `orgaosDeputados-L{leg}.csv` (no job do 1º ano da legislatura no
+                recorte), Senado × `/senador/{cod}/comissoes` e lideranças ×
+                `/composicao/lideranca` (só no job do ano corrente). Sobras que o
+                app mostra como VIGENTES em destaque; com reparar, regrava (upsert).
   despesas    — Câmara: `Ano-{ano}.csv.zip` (linhas e soma de vlrLiquido) ×
                 `reconciliacao_despesa('camara.despesas', ano)` (migration 0045).
   ceaps       — Senado: `despesa_ceaps_{ano}.csv` × banco, idem.
@@ -1147,6 +1152,185 @@ def emendas(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
     return out
 
 
+
+# -----------------------------------------------------------------------------
+# Órgãos (comissões) e lideranças. A carga faz upsert pela chave (casa, órgão,
+# perfil, cargo, data_inicio) e NUNCA tira: se a fonte corrige a data de início
+# ou o cargo, a linha antiga fica — e, sem data_fim, aparece como VIGENTE.
+# Câmara: `orgaosDeputados-L{leg}.csv` (por legislatura — conferida no job do
+# primeiro ano dela no recorte: 2018→55, 2019→56, 2023→57). Senado e lideranças
+# não têm recorte por ano: só no job do ano corrente.
+
+def legislatura_conferida_no_ano(ano: int, primeiro_ano: int = 2018) -> int | None:
+    """Cada legislatura é conferida UMA vez: no ano em que começa (2019→56,
+    2023→57) ou, para a que já corria no início do recorte, no primeiro ano (2018→55)."""
+    if (ano - 2015) % 4 == 0 or ano == primeiro_ano:
+        return 55 + (ano - 2015) // 4
+    return None
+
+
+def chave_membro(m: dict) -> tuple:
+    return (m["orgao_id_fonte"], m["perfil_id"], m["cargo"], m["data_inicio"])
+
+
+def comparar_membros(fonte: dict[tuple, dict], banco: dict[tuple, dict], hoje: str) -> dict[str, list]:
+    """faltam/sobram nos dois sentidos; `fim`: data_fim diferente (a fonte encerrou
+    e o banco não, ou o contrário); `sobram_vigentes`: sobra que o app mostra como
+    participação ATUAL (data_fim nula ou futura) — o defeito visível."""
+    faltam = sorted(k for k in fonte if k not in banco)
+    sobram = sorted(k for k in banco if k not in fonte)
+    fim = sorted(k for k in fonte if k in banco
+                 and (fonte[k].get("data_fim") or None) != (str(banco[k].get("data_fim") or "")[:10] or None))
+    vig = [k for k in sobram if not banco[k].get("data_fim") or str(banco[k]["data_fim"])[:10] >= hoje]
+    return {"faltam": faltam, "sobram": sobram, "fim": fim, "sobram_vigentes": vig}
+
+
+def _membros_banco(raw, casa: str, **filtro) -> dict[tuple, dict]:
+    def q():
+        x = raw.table("orgao_membro").select(
+            "id,orgao_id_fonte,perfil_id,cargo,data_inicio,data_fim,source_url").eq("casa", casa)
+        for k, v in filtro.items():
+            x = x.eq(k, v)
+        return x
+    return {(r["orgao_id_fonte"], r["perfil_id"], r["cargo"], str(r["data_inicio"])[:10]): r
+            for r in _paginar(q)}
+
+
+def _relatar_membros(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]:
+    out = [_linha(f"{rot} participações em órgãos", len(fonte), len(banco))]
+    for k, txt in (("faltam", "faltam no banco"), ("fim", "com data de fim diferente da fonte"),
+                   ("sobram", "⚠️ sobram no banco (fora da fonte)"),
+                   ("sobram_vigentes", "🔴 dessas sobras, aparecem como VIGENTES no app")):
+        if cmp[k]:
+            ex = ", ".join(f"{o}/{c}/{d}" for o, _, c, d in cmp[k][:4])
+            out.append(f"- {len(cmp[k]):,} {txt}; ex.: {ex}")
+    return out
+
+
+def banco_do_arquivo(banco_todo: dict, fonte: dict, url: str) -> dict:
+    """Linhas do banco que respondem por um arquivo de legislatura.
+
+    A mesma participação (órgão, deputado, cargo, início) aparece em mais de um
+    arquivo orgaosDeputados-L{n} (ex.: posse de 2019-01-09 em L55 e L56). O
+    upsert grava o source_url do último arquivo lido, então filtrar o banco por
+    source_url faz a linha "sumir" de uma legislatura e "faltar" de novo a cada
+    reparo. Conta-se pela chave: vale a linha que tem chave do arquivo, e as que
+    carimbam este arquivo mas não estão nele (sobras de verdade)."""
+    return {k: r for k, r in banco_todo.items() if k in fonte or r.get("source_url") == url}
+
+
+def orgaos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
+    from camara.orgaos_membros import URL_ARQUIVO, membros_do_csv
+    from run_autorias import _mapa_perfis
+    from run_orgaos import CONFLITO, _sem_repetir, _upsert
+    leg = legislatura_conferida_no_ano(ano)
+    if leg is None:
+        return []
+    url = URL_ARQUIVO.format(leg=leg)
+    with open(_baixar(url, os.path.join(tmp, f"orgaos-L{leg}.csv")), encoding="utf-8") as f:
+        membros, descartadas = membros_do_csv(f.read())
+    perfis = _mapa_perfis(raw, "camara")
+    linhas = _sem_repetir([{
+        "casa": "camara", "orgao_id_fonte": m["orgao_id_fonte"], "orgao_sigla": m["orgao_sigla"],
+        "orgao_nome": m["orgao_nome"], "perfil_id": perfis[m["id_parlamentar_fonte"]],
+        "cargo": m["cargo"], "data_inicio": m["data_inicio"], "data_fim": m["data_fim"],
+        "source": "camara.orgaos", "source_url": url}
+        for m in membros if m["id_parlamentar_fonte"] in perfis])
+    sem_perfil = sum(1 for m in membros if m["id_parlamentar_fonte"] not in perfis)
+    fonte = {chave_membro(l): l for l in linhas}
+    banco = banco_do_arquivo(_membros_banco(raw, "camara"), fonte, url)
+    cmp = comparar_membros(fonte, banco, _hoje())
+    out = _relatar_membros(f"Câmara L{leg}", fonte, banco, cmp)
+    if sem_perfil:
+        out.append(f"- {sem_perfil} linhas do arquivo de deputados sem perfil no banco")
+    if descartadas:
+        out.append(f"- {descartadas} linhas do arquivo recusadas (sem órgão/deputado/cargo/início)")
+    if reparar and (cmp["faltam"] or cmp["fim"]):
+        n = _upsert(raw, "orgao_membro", [fonte[k] for k in cmp["faltam"] + cmp["fim"]], CONFLITO)
+        out.append(f"- **reparo:** {n} participações regravadas do arquivo")
+    return out
+
+
+def orgaos_senado(raw, ano: int, reparar: bool) -> list[str]:
+    from concurrent.futures import ThreadPoolExecutor
+    from pipeline.coletor import PoliticaRetry, obter_com_retry
+    from pipeline.http import ClienteHttpUrllib
+    from run_autorias import _mapa_perfis
+    from run_orgaos import CONFLITO, _sem_repetir, _upsert
+    from senado.comissoes_membros import BASE, membros_do_senador
+    if ano != int(_hoje()[:4]):
+        return []
+    perfis = _mapa_perfis(raw, "senado")
+
+    def _um(item):
+        cod, pid = item
+        url = f"{BASE}/senador/{cod}/comissoes"
+        corpo = obter_com_retry(ClienteHttpUrllib(timeout=60), url, politica=PoliticaRetry())
+        return pid, [{"casa": "senado", "orgao_id_fonte": m["orgao_id_fonte"],
+                      "orgao_sigla": m["orgao_sigla"], "orgao_nome": m["orgao_nome"],
+                      "perfil_id": pid, "cargo": m["cargo"], "data_inicio": m["data_inicio"],
+                      "data_fim": m["data_fim"], "source": "senado.comissoes", "source_url": url}
+                     for m in membros_do_senador(corpo)]
+
+    linhas: list[dict] = []
+    sem_resposta: set[str] = set()
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        fut = {ex.submit(_um, it): it[1] for it in perfis.items()}
+        for f, pid in fut.items():
+            try:
+                linhas += f.result()[1]
+            except Exception:  # noqa: BLE001 — senador sem resposta fica fora da conta
+                sem_resposta.add(pid)
+    fonte = {chave_membro(l): l for l in _sem_repetir(linhas)}
+    banco = {k: v for k, v in _membros_banco(raw, "senado", source="senado.comissoes").items()
+             if k[1] not in sem_resposta}
+    cmp = comparar_membros(fonte, banco, _hoje())
+    out = _relatar_membros(f"Senado ({len(perfis)} senadores)", fonte, banco, cmp)
+    if sem_resposta:
+        out.append(f"- ❌ {len(sem_resposta)} senadores sem resposta da API (fora da conta)")
+    if reparar and (cmp["faltam"] or cmp["fim"]):
+        n = _upsert(raw, "orgao_membro", [fonte[k] for k in cmp["faltam"] + cmp["fim"]], CONFLITO)
+        out.append(f"- **reparo:** {n} participações regravadas da API")
+    return out
+
+
+def liderancas_atual(raw, ano: int, reparar: bool = False) -> list[str]:
+    """Fotografia: a carga já tira o que saiu. Confere ids e o perfil ligado."""
+    from pipeline.coletor import PoliticaRetry, obter_com_retry
+    from pipeline.http import ClienteHttpUrllib
+    from run_autorias import _mapa_perfis
+    from senado.liderancas import URL, liderancas, resolver_perfil
+    if ano != int(_hoje()[:4]):
+        return []
+    lids = liderancas(obter_com_retry(ClienteHttpUrllib(timeout=60), URL, politica=PoliticaRetry()))
+    perfis = {"camara": _mapa_perfis(raw, "camara"), "senado": _mapa_perfis(raw, "senado")}
+    fonte = {l["codigo_fonte"]: resolver_perfil(l, perfis) for l in lids}
+    banco = {r["codigo_fonte"]: r["perfil_id"] for r in _paginar(
+        lambda: raw.table("lideranca").select("id,codigo_fonte,perfil_id"))}
+    out = [_linha("Lideranças (fotografia atual)", len(fonte), len(banco))]
+    faltam = [c for c in fonte if c not in banco]
+    sobram = [c for c in banco if c not in fonte]
+    perfil = [c for c in fonte if c in banco and fonte[c] != banco[c]]
+    sem = [l for l in lids if fonte[l["codigo_fonte"]] is None]
+    for lst, txt in ((faltam, "faltam no banco"), (sobram, "sobram no banco"),
+                     (perfil, "ligadas a perfil diferente do que o id da fonte resolve")):
+        if lst:
+            out.append(f"- {len(lst)} {txt}; ex.: {', '.join(lst[:5])}")
+    if reparar and perfil:
+        from run_orgaos import carregar_liderancas
+        carregar_liderancas(raw)   # fotografia inteira de novo, com a resolução corrigida
+        out.append(f"- **reparo:** lideranças recarregadas ({len(perfil)} religadas)")
+    if sem:
+        out.append(f"- {len(sem)} líderes sem perfil no banco; ex.: "
+                   f"{', '.join(l['nome_parlamentar'] + ' (' + l['casa'] + ')' for l in sem[:6])}")
+    return out
+
+
+def _hoje() -> str:
+    from datetime import date
+    return date.today().isoformat()
+
+
 def _linha(rotulo: str, fonte: int, banco: int) -> str:
     d = banco - fonte
     pct = (100.0 * d / fonte) if fonte else 0.0
@@ -1168,7 +1352,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1185,6 +1369,8 @@ def main() -> None:
     reparar_aut = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_AUTORIAS") == "1"
 
     reparar_emd = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_EMENDAS") == "1"
+
+    reparar_org = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_ORGAOS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -1210,6 +1396,12 @@ def main() -> None:
                     saida += autorias_senado(raw, ano, reparar_aut)
                 elif parte == "emendas":
                     saida += emendas(raw, BancoSupabase(raw), ano, tmp, reparar_emd)
+                elif parte == "orgaos":
+                    saida += orgaos_camara(raw, ano, tmp, reparar_org)
+                elif parte == "senado_orgaos":
+                    saida += orgaos_senado(raw, ano, reparar_org)
+                elif parte == "liderancas":
+                    saida += liderancas_atual(raw, ano, reparar_org)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

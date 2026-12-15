@@ -7,18 +7,58 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Órgãos e lideranças fecham com a fonte — 2026-12-14 (prevalece sobre os blocos abaixo)
+
+Conferência nova em `run_reconciliar.py` (partes `orgaos`, `senado_orgaos`, `liderancas`),
+com reparo mensal sempre ligado (`AQUARIUS_RECONC_REPARAR_ORGAOS=1`).
+
+| Recorte | Fonte | Banco | Situação |
+|---|---|---|---|
+| Câmara L55 (`orgaosDeputados-L55.csv`) | 17.806 | 17.806 | exato |
+| Câmara L56 | 14.517 | 14.517 | exato |
+| Câmara L57 | 13.418 | 13.418 | exato |
+| Senado (`/senador/{cod}/comissoes`) | 15.930 | 15.930 | exato; 8 datas de fim corrigidas |
+| Lideranças (Câmara+Senado+CN) | 292 | 292 | exato; 25 religadas ao perfil certo |
+
+**Achados e correções:**
+- **Faltavam 184 participações da Câmara** (131 em L55, 53 em L56). Foram regravadas.
+- **Bug da própria conferência:** a mesma participação (órgão, deputado, cargo, início) aparece em
+  dois arquivos de legislatura. São 133 entre L55 e L56, 53 entre L56 e L57 e 1 entre L55 e L57, com
+  data de fim idêntica. Filtrar o banco por `source_url` fazia o reparo de um arquivo "tirar" a linha
+  do outro. Agora a conta é feita pela chave (`banco_do_arquivo`).
+- **Lideranças de senador ex-deputado** (Paulo Paim, Magno Malta, Plínio Valério…) eram resolvidas pelo
+  `codigoDeputado` antigo, que não tem perfil, e ficavam sem perfil. A casa da liderança agora
+  define a ordem dos ids (`senado/liderancas.py::resolver_perfil`).
+- **Sem perfil, ainda:**
+  - José Medeiros (`codigoParlamentar` 6174): 2 lideranças, CD e CN.
+  - 2 linhas dos arquivos L55/L56: Cláudio Diaz (141057) e Antônio Roberto (141390). São
+    ex-deputados das legislaturas 53/54, sem mandato em 2018–2026. A exclusão é correta.
+- **Emenda 0060 retirada:** a emenda 202671280011 voltou à fonte em 2026-12-14 (ver bloco de emendas).
+
+**Débito aberto (identidade):** cerca de 40 pessoas têm um perfil de deputado e outro de senador
+separados (Aécio Neves, Gleisi Hoffmann, Rodrigo Pacheco, José Medeiros 204472 × sen-5112…). Há
+homônimos (Bebeto, Pedro Chaves), por isso não dá para fundir por nome. Isso fica para uma frente de
+identidade própria.
+
 ## ✅ Emendas fecham com a fonte — 2026-12-09 (prevalece sobre os blocos abaixo)
 
 Download em massa do Portal da Transparência × `emenda`: chave (código, linha), soma e
-valor de cada estágio, autor ligado. 2018–2026 idênticos à fonte (publicada em 12-07),
-no centavo, exceto 1 emenda de 2026 que SAIU da fonte (202671280011, Bancada de
-Tocantins, R$ 18.373.946,00 empenhados, gravada em agosto) — migration **0060**
-(quarentena + remoção, padrão da 0036) **AGUARDANDO aprovação**.
+valor de cada estágio, autor ligado. 2018–2026 idênticos à fonte, no centavo.
 
-- O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) **não disparou
-  em 2026-12-09** — o GitHub não registrou nenhuma execução agendada. Reparo: 694
-  emendas regravadas (20 novas, restos a pagar atualizados). A rodada mensal agora
-  repara emendas sempre (`AQUARIUS_RECONC_REPARAR_EMENDAS=1`) como rede de segurança.
+**Atualização 2026-12-14 — a fonte OSCILA; não remover emenda por ausência numa versão.**
+202671280011 (Bancada de Tocantins, R$ 18,4 mi) faltava no arquivo de 12-07 e VOLTOU
+no de 12-14 com o mesmo valor; 4 das 14 emendas que a **0036** tirou (mesmo raciocínio:
+"sumiu do arquivo = empenho anulado") também voltaram (202620830002, 202628550011,
+202637580009, 202643300017). A 0060 proposta foi **retirada sem aplicar**. As 4 voltam
+pelo reparo (upsert do arquivo); o payload delas continua na `quarentena`. Regra daqui
+em diante: sobra de emenda só é listada pela reconciliação, nunca apagada; remoção só
+depois de ausente em várias versões seguidas e com aprovação.
+
+- O banco estava uma versão atrás: a recarga semanal (quarta 09:17 UTC) disparou com
+  ~15 h de ATRASO (2026-12-10 00:08 UTC; na medição de 12-09 ainda não tinha rodado —
+  o GitHub atrasa agendamentos). Reparo: 694 emendas regravadas (20 novas, restos a
+  pagar atualizados). A rodada mensal agora repara emendas sempre
+  (`AQUARIUS_RECONC_REPARAR_EMENDAS=1`) como rede de segurança.
 - 14 emendas (R$ 30,8 mi, 2020 e 2023) de 3 comissões do SENADO (códigos de autor
   5029, 5035, 5039) sem perfil de órgão — não atribuem dinheiro a pessoa errada.
 

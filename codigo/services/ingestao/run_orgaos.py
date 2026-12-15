@@ -20,7 +20,7 @@ from camara.orgaos_membros import URL_ARQUIVO, membros_do_csv
 from pipeline.coletor import PoliticaRetry, obter_com_retry
 from pipeline.http import ClienteHttpUrllib
 from senado.comissoes_membros import BASE as BASE_SENADO, membros_do_senador
-from senado.liderancas import URL as URL_LIDERANCA, liderancas
+from senado.liderancas import URL as URL_LIDERANCA, liderancas, resolver_perfil
 from run_autorias import _mapa_perfis
 
 LOTE = 500
@@ -88,8 +88,8 @@ def carregar_liderancas(raw) -> None:
     perfis = {"camara": _mapa_perfis(raw, "camara"), "senado": _mapa_perfis(raw, "senado")}
     linhas = []
     for l in lids:
-        linha = {k: v for k, v in l.items() if k not in ("sistema", "id_parlamentar_fonte")}
-        linha.update(perfil_id=perfis[l["sistema"]].get(l["id_parlamentar_fonte"]),
+        linha = {k: v for k, v in l.items() if k not in ("sistema", "id_parlamentar_fonte", "ids")}
+        linha.update(perfil_id=resolver_perfil(l, perfis),
                      source="senado.liderancas", source_url=URL_LIDERANCA)
         linhas.append(linha)
     # Fotografia: grava a nova e remove o que saiu da composição atual.
