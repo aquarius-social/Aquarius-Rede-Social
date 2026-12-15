@@ -310,14 +310,14 @@ def classificar_resposta(status: int | None) -> str:
     return "indeterminado"
 
 
-def _estado_na_api(ids: list[str]) -> dict[str, str]:
+def _estado_na_api(ids: list[str], recurso: str = "votacoes") -> dict[str, str]:
     from pipeline.coletor import ErroFalha, ErroInstabilidade, PoliticaRetry, obter_com_retry
     from pipeline.http import ClienteHttpUrllib
     http, pol = ClienteHttpUrllib(), PoliticaRetry()
     out: dict[str, str] = {}
     for v in ids:
         try:
-            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/votacoes/{v}",
+            obter_com_retry(http, f"https://dadosabertos.camara.leg.br/api/v2/{recurso}/{v}",
                             politica=pol)
             out[v] = classificar_resposta(200)
         except ErroFalha as e:
@@ -1326,6 +1326,190 @@ def liderancas_atual(raw, ano: int, reparar: bool = False) -> list[str]:
     return out
 
 
+
+# -----------------------------------------------------------------------------
+# Eventos (agenda) — Câmara pelo arquivo anual `eventos-{ano}.csv` (+ órgão em
+# `eventosOrgaos`); Senado pela agenda mensal das comissões. A coleta diária lê
+# só uma janela curta: evento remarcado/cancelado/encerrado depois fica com a
+# situação velha.
+
+URL_AGENDA_SENADO = "https://legis.senado.leg.br/dadosabertos/comissao/agenda/mes/{mes}"
+
+
+def _hora(v) -> str:
+    """Compara até o minuto, sem fuso (as fontes dão hora de parede)."""
+    return str(v or "").replace(" ", "T")[:16]
+
+
+def comparar_eventos(fonte: dict[str, dict], banco: dict[str, dict]) -> dict[str, list[str]]:
+    comuns = fonte.keys() & banco.keys()
+    return {
+        "faltam": sorted(fonte.keys() - banco.keys()),
+        "sobram": sorted(banco.keys() - fonte.keys()),
+        "situacao": sorted(k for k in comuns
+                           if (fonte[k].get("situacao") or "") != (banco[k].get("situacao") or "")),
+        "horario": sorted(k for k in comuns
+                          if _hora(fonte[k].get("data_hora_inicio")) != _hora(banco[k].get("data_hora_inicio"))),
+    }
+
+
+def _eventos_banco(raw, casa: str, ano: int) -> dict[str, dict]:
+    return {r["id_fonte"]: r for r in _paginar(lambda: (
+        raw.table("evento").select("id,id_fonte,situacao,data_hora_inicio,data_hora_fim")
+        .eq("casa", casa).gte("data_hora_inicio", f"{ano}-01-01T00:00:00")
+        .lt("data_hora_inicio", f"{ano + 1}-01-01T00:00:00")))}
+
+
+def _eventos_por_id(raw, casa: str, ids: list[str]) -> dict[str, dict]:
+    """Eventos do arquivo que o banco guarda com data de outro ano (remarcados)."""
+    out: dict[str, dict] = {}
+    for i in range(0, len(ids), 200):
+        res = (raw.table("evento").select("id,id_fonte,situacao,data_hora_inicio,data_hora_fim")
+               .eq("casa", casa).in_("id_fonte", ids[i:i + 200]).execute())
+        out.update({r["id_fonte"]: r for r in res.data or []})
+    return out
+
+
+TIPOS_FORA_DA_AGENDA = frozenset({"Teste do Painel Eletrônico"})
+
+
+def eventos_camara_do_arquivo(eventos, eventos_orgaos) -> dict[str, dict]:
+    """{id: payload no formato da API} — o mesmo que `transformar_evento` lê.
+    Teste do painel eletrônico (órgão TESTECOM, ~75/ano) não é evento
+    legislativo: a coleta pela API nunca o trouxe e a agenda não o mostra."""
+    orgaos: dict[str, list] = {}
+    for r in eventos_orgaos:
+        orgaos.setdefault(r.get("idEvento"), []).append(
+            {"id": r.get("idOrgao"), "sigla": r.get("siglaOrgao")})
+    out = {}
+    for r in eventos:
+        if not r.get("id") or not r.get("dataHoraInicio"):
+            continue
+        if r.get("descricaoTipo") in TIPOS_FORA_DA_AGENDA:
+            continue
+        out[r["id"]] = {
+            "id": r["id"], "uri": r.get("uri"), "dataHoraInicio": r.get("dataHoraInicio"),
+            "dataHoraFim": r.get("dataHoraFim") or None, "situacao": r.get("situacao"),
+            "descricao": r.get("descricao"), "descricaoTipo": r.get("descricaoTipo"),
+            "localExterno": r.get("localExterno") or None,
+            "localCamara": {"nome": r.get("localCamara.nome") or None},
+            "orgaos": orgaos.get(r["id"], []),
+        }
+    return out
+
+
+def separar_sobras_pela_api(sobram: list[str], estado: dict[str, str]) -> dict[str, list[str]]:
+    """O arquivo anual da Câmara omite eventos que a API publica (Secretaria da
+    Mulher, 'EVENTOS', testes de painel): só é sobra o que a API dá 404."""
+    return {"sobram": [k for k in sobram if estado.get(k) == "removida"],
+            "so_na_api": [k for k in sobram if estado.get(k) == "existe"],
+            "sem_resposta": [k for k in sobram if estado.get(k) not in ("removida", "existe")]}
+
+
+def _relatar_eventos(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]:
+    # Eventos que só a API publica não entram na conta contra o arquivo.
+    out = [_linha(f"{rot} eventos", len(fonte),
+                  len(banco) - len(cmp.get("so_na_api", [])) - len(cmp.get("sem_resposta", [])))]
+    for k, txt in (("faltam", "faltam no banco"), ("situacao", "com situação diferente da fonte"),
+                   ("horario", "com horário de início diferente da fonte"),
+                   ("sobram", "⚠️ sobram no banco (fora da fonte)"),
+                   ("so_na_api", "fora do arquivo anual, mas publicados na API (não é sobra)"),
+                   ("sem_resposta", "fora do arquivo; API sem resposta (indeterminado)")):
+        if cmp.get(k):
+            ex = cmp[k] if k == "sobram" and len(cmp[k]) <= 60 else cmp[k][:6]
+            out.append(f"- {len(cmp[k]):,} {txt}; {'ids' if ex is cmp[k] else 'ex.'}: {', '.join(ex)}")
+    if cmp["situacao"]:
+        par = Counter((banco[k].get("situacao"), fonte[k].get("situacao")) for k in cmp["situacao"])
+        out.append("- situação banco → fonte: " + "; ".join(
+            f"{a} → {b}: {n}" for (a, b), n in par.most_common(5)))
+    return out
+
+
+def _gravar_eventos(raw, prata: list[dict], source: str, source_url: str) -> int:
+    """Upsert por (casa, id_fonte) com o órgão ligado pelo slug — em lote (o
+    `salvar_eventos` da coleta faz uma consulta por evento)."""
+    from run_orgaos import _upsert
+    from persistencia.repositorio import _COLS_EVENTO
+    slugs = sorted({e["orgao_slug"] for e in prata if e.get("orgao_slug")})
+    perfil: dict[str, str] = {}
+    for i in range(0, len(slugs), 200):
+        res = raw.table("profiles").select("id,slug").in_("slug", slugs[i:i + 200]).execute()
+        perfil.update({r["slug"]: r["id"] for r in res.data or []})
+    linhas = [{**{c: e.get(c) for c in _COLS_EVENTO},
+               "orgao_profile_id": perfil.get(e.get("orgao_slug")),
+               "source": source, "source_url": source_url} for e in prata]
+    return _upsert(raw, "evento", linhas, "casa,id_fonte")
+
+
+def linhas_de_correcao(prata: list[dict], source: str) -> list[dict]:
+    """Evento que já existe: só situação e horário. O arquivo anual não traz o
+    nome do órgão nem o link do registro — regravar a linha inteira os apagaria."""
+    return [{"casa": e["casa"], "id_fonte": e["id_fonte"], "situacao": e.get("situacao"),
+             "data_hora_inicio": e.get("data_hora_inicio"), "data_hora_fim": e.get("data_hora_fim"),
+             "source": source} for e in prata]
+
+
+def _reparar_eventos(raw, payloads: dict, cmp: dict, transformar, source: str, url_de) -> str:
+    from run_orgaos import _upsert
+    faltam = cmp["faltam"]
+    corrigir = sorted(set(cmp["situacao"]) | set(cmp["horario"]))
+    n = 0
+    for u in sorted({url_de(k) for k in faltam}):
+        n += _gravar_eventos(raw, [transformar(payloads[k]) for k in faltam if url_de(k) == u],
+                             source, u)
+    if corrigir:
+        n += _upsert(raw, "evento", linhas_de_correcao(
+            [transformar(payloads[k]) for k in corrigir], source), "casa,id_fonte")
+    return f"- **reparo:** {len(faltam)} eventos inseridos, {len(corrigir)} com situação/horário corrigidos" if n else ""
+
+
+def eventos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
+    from camara.eventos import transformar_evento
+
+    def ler(url, nome):
+        with open(_baixar(url.format(ano=ano), f"{tmp}/{nome}"), encoding="utf-8-sig") as f:
+            return list(csv.DictReader(f, delimiter=";"))
+    payloads = eventos_camara_do_arquivo(ler(URL_EVENTOS, "ev.csv"), ler(URL_EVENTOS_ORGAOS, "evo.csv"))
+    fonte = {k: {"situacao": p["situacao"], "data_hora_inicio": p["dataHoraInicio"]}
+             for k, p in payloads.items()}
+    banco = _eventos_banco(raw, "camara", ano)
+    banco.update(_eventos_por_id(raw, "camara", sorted(fonte.keys() - banco.keys())))
+    cmp = comparar_eventos(fonte, banco)
+    cmp.update(separar_sobras_pela_api(cmp["sobram"], _estado_na_api(cmp["sobram"], "eventos")))
+    out = _relatar_eventos(f"Câmara {ano}", fonte, banco, cmp)
+    if reparar:
+        out.append(_reparar_eventos(raw, payloads, cmp, transformar_evento, "camara.eventos",
+                                    lambda k: URL_EVENTOS.format(ano=ano)))
+    return [l for l in out if l]
+
+
+def eventos_senado(raw, ano: int, reparar: bool) -> list[str]:
+    from senado.eventos import _como_lista, transformar_evento_senado
+    ultimo_mes = 12 if ano < int(_hoje()[:4]) else int(_hoje()[5:7])
+    payloads: dict[str, dict] = {}
+    url_de: dict[str, str] = {}
+    for m in range(1, ultimo_mes + 1):
+        url = URL_AGENDA_SENADO.format(mes=f"{ano}{m:02d}")
+        ag = (_json_com_retry(url) or {}).get("AgendaReuniao") or {}
+        for r in _como_lista((ag.get("reunioes") or {}).get("reuniao")):
+            if r.get("codigo") and r.get("dataInicio"):
+                payloads[str(r["codigo"])] = r
+                url_de[str(r["codigo"])] = url
+    fonte = {k: {"situacao": p.get("situacao"), "data_hora_inicio": p.get("dataInicio")}
+             for k, p in payloads.items()}
+    banco = _eventos_banco(raw, "senado", ano)
+    if ultimo_mes < 12:   # o mês corrente da fonte não fecha o ano: futuro fica fora
+        banco = {k: v for k, v in banco.items()
+                 if str(v.get("data_hora_inicio"))[:7] <= f"{ano}-{ultimo_mes:02d}"}
+    banco.update(_eventos_por_id(raw, "senado", sorted(fonte.keys() - banco.keys())))
+    cmp = comparar_eventos(fonte, banco)
+    out = _relatar_eventos(f"Senado {ano} (comissões)", fonte, banco, cmp)
+    if reparar:
+        out.append(_reparar_eventos(raw, payloads, cmp, transformar_evento_senado,
+                                    "senado.eventos", url_de.__getitem__))
+    return [l for l in out if l]
+
+
 def _hoje() -> str:
     from datetime import date
     return date.today().isoformat()
@@ -1352,7 +1536,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1371,6 +1555,8 @@ def main() -> None:
     reparar_emd = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_EMENDAS") == "1"
 
     reparar_org = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_ORGAOS") == "1"
+
+    reparar_evt = reparar or os.environ.get("AQUARIUS_RECONC_REPARAR_EVENTOS") == "1"
 
     saida = [f"### Reconciliação {ano}"]
     with tempfile.TemporaryDirectory() as tmp:
@@ -1402,6 +1588,10 @@ def main() -> None:
                     saida += orgaos_senado(raw, ano, reparar_org)
                 elif parte == "liderancas":
                     saida += liderancas_atual(raw, ano, reparar_org)
+                elif parte == "eventos":
+                    saida += eventos_camara(raw, ano, tmp, reparar_evt)
+                elif parte == "senado_eventos":
+                    saida += eventos_senado(raw, ano, reparar_evt)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

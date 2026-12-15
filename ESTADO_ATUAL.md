@@ -7,6 +7,38 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## ✅ Eventos (agenda) fecham com a fonte — 2026-12-15 (prevalece sobre os blocos abaixo)
+
+Conferência nova em `run_reconciliar.py` (partes `eventos`, `senado_eventos`), com reparo
+mensal sempre ligado (`AQUARIUS_RECONC_REPARAR_EVENTOS=1`). É só upsert: evento que já existe
+recebe apenas situação e horário, porque o CSV não traz nome do órgão nem link do registro.
+
+| Recorte | Fonte | Banco |
+|---|---|---|
+| Câmara 2018–2025 (`eventos-{ano}.csv` + `eventosOrgaos`) | exato todos os anos | — |
+| Câmara 2026 | 1.981 | 2.001, das quais 21 são sobras da **0061** |
+| Senado 2018–2026 (`/comissao/agenda/mes/{AAAAMM}`) | exato | — |
+
+**Achados:**
+- **Situação velha.** A coleta diária só relê uma janela curta, então evento encerrado depois
+  ficou "Encerrada" em vez de "Encerrada (Final)". Foram corrigidos 40 em 2019, 5 em 2025 e 24
+  em 2026. No Senado 2026, 4 estavam "Agendada" e já tinham sido realizados, não realizados ou
+  reabertos.
+- **Faltavam 3 eventos** (77222, 83068 e Senado 15120); foram inseridos.
+- **"Teste do Painel Eletrônico"** (órgão TESTECOM, ~75/ano) está no arquivo anual, mas não é
+  evento legislativo, e a coleta pela API nunca o trouxe. Fica fora da conferência
+  (`TIPOS_FORA_DA_AGENDA`).
+- **O arquivo anual omite eventos que a API publica** (Secretaria da Mulher, "EVENTOS"…): 17 a
+  184 por ano. Por isso só conta como sobra o que a API responde com 404.
+- **Às vezes o arquivo é mais novo que a API.** Exemplo: o 82148 aparece "Convocada" na API e
+  "Encerrada (Final)" com o horário real no arquivo. Vale o arquivo.
+- **21 eventos de 2026 que a Câmara apagou** (404 na API e fora do arquivo) seguiam como
+  "Convocada"/"Agendada"; um deles é uma sessão solene marcada para 16/12. A **0061** apaga
+  esses 21, com trava de contagem. **Pendente de aplicação.**
+- **Rede:** os jobs do GitHub levaram timeout de conexão na Câmara e no Senado entre ~14h10 e
+  15h20 UTC de 2026-12-15, enquanto as duas fontes respondiam normalmente fora do GitHub.
+  Reexecutar o job resolve.
+
 ## ✅ Órgãos e lideranças fecham com a fonte — 2026-12-14 (prevalece sobre os blocos abaixo)
 
 Conferência nova em `run_reconciliar.py` (partes `orgaos`, `senado_orgaos`, `liderancas`),
