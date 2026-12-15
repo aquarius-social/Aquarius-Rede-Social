@@ -120,6 +120,20 @@ jobs:
             AQUARIUS_DESP_ANO=$ANO python run_despesas_arquivo.py
           done
 
+      # Situação/tema das proposições NOVAS do ano corrente: a lista da fonte não
+      # traz situação; ela vem do detalhe. Os dois runners pulam quem já tem
+      # situação, então custam só as novas do dia. LIMITE é trava contra rodada
+      # longa (a reconciliação mensal fecha o resto e atualiza a situação velha).
+      - name: Situação das proposições novas (Câmara + Senado)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_PROP_LIMITE: '600'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          AQUARIUS_PROP_ANO=$(date -u +%Y) python run_proposicao_detalhe.py
+          AQUARIUS_PROP_ANO=$(date -u +%Y) python run_materia_detalhe_senado.py
+
       # Autoria das proposições do ano corrente (0041): Câmara = 1 arquivo;
       # Senado = só matérias novas (resumível).
       - name: Autoria de proposições (ano corrente)

@@ -285,6 +285,21 @@ class TestProposicoes(unittest.TestCase):
         self.assertEqual(row["casa_origem"], "camara")
         self.assertEqual(row["id_na_fonte"], "123")
 
+    def test_lista_sem_situacao_nao_apaga_a_guardada(self):
+        banco = FakeBanco()
+        salvar_proposicoes(banco, [transformar_proposicao(self._prop_fonte())])
+        banco.tabelas["proposicao"][0]["situacao"] = "Aguardando Parecer"  # do detalhe
+        salvar_proposicoes(banco, [transformar_proposicao(self._prop_fonte())])
+        self.assertEqual(banco.tabelas["proposicao"][0]["situacao"], "Aguardando Parecer")
+
+    def test_situacao_nova_da_fonte_substitui_a_guardada(self):
+        banco = FakeBanco()
+        salvar_proposicoes(banco, [transformar_proposicao(self._prop_fonte())])
+        banco.tabelas["proposicao"][0]["situacao"] = "Aguardando Parecer"
+        fonte = dict(self._prop_fonte(), statusProposicao={"descricaoSituacao": "Arquivada"})
+        salvar_proposicoes(banco, [transformar_proposicao(fonte)])
+        self.assertEqual(banco.tabelas["proposicao"][0]["situacao"], "Arquivada")
+
 
 # =============================================================================
 # Vínculos temporais — resolve profile_id, monta daterange

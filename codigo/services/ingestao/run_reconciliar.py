@@ -9,7 +9,12 @@ arquivo anual é a única forma de ver isso — "ausência concluída de amostra
 Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
   proposicoes — contagem por tipo e por id: arquivo `proposicoes-{ano}.csv` × banco;
                 com reparar, grava as faltantes do próprio arquivo (renumeradas
-                apresentadas antes de 2018, que nenhuma janela de coleta vê).
+                apresentadas antes de 2018, que nenhuma janela de coleta vê). Confere
+                também a SITUAÇÃO de cada uma × `ultimoStatus` do arquivo; com
+                reparar, grava a vazia e a desatualizada (nunca apaga).
+  senado_proposicoes — matérias do Senado: busca do ano na API × banco, ids nos
+                dois sentidos; com reparar, grava as faltantes e relê situação e
+                tema de todas pelo detalhe (só grava valor não vazio que mudou).
   votacoes    — ids do arquivo `votacoes-{ano}.csv` × banco, nos dois sentidos
                 (faltam no banco / sobram no banco, sem estar no arquivo); com
                 `AQUARIUS_RECONC_REPARAR=1` busca o DETALHE (+ votos) das que
@@ -155,6 +160,7 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
     if not faltam:
         if reparar:
             out.append(_enriquecer_do_arquivo(raw, ano, linhas))
+        out += _situacoes_camara(raw, ano, linhas, reparar)
         return out
     antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
     out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
@@ -174,6 +180,168 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
                    f"{len(prata.quarentena)} recusadas no portão {dict(motivos) or ''}")
         # depois de gravar: as recém-repostas também precisam de tema/inteiro teor
         out.append(_enriquecer_do_arquivo(raw, ano, linhas))
+    out += _situacoes_camara(raw, ano, linhas, reparar)
+    return out
+
+
+def situacao_da_linha(linha: dict) -> str | None:
+    """Situação de uma linha do arquivo anual — a mesma regra do detalhe
+    (`_situacao`: descrição da situação; sem ela, a da última tramitação)."""
+    for campo in ("ultimoStatus_descricaoSituacao", "ultimoStatus_descricaoTramitacao"):
+        v = (linha.get(campo) or "").strip()
+        if v:
+            return v
+    return None
+
+
+def situacoes_a_corrigir(banco: dict[str, str | None],
+                         fonte: dict[str, str | None]) -> dict[str, list[tuple[str, str]]]:
+    """Por id na fonte: `vazias` = banco sem situação e a fonte tem; `velhas` =
+    banco com situação diferente da fonte. Fonte sem situação NUNCA apaga a do
+    banco (ausência não é informação). Id que só está num dos lados fica de fora
+    (é assunto da conferência de ids)."""
+    vazias: list[tuple[str, str]] = []
+    velhas: list[tuple[str, str]] = []
+    for i, nova in sorted(fonte.items()):
+        if not nova or i not in banco:
+            continue
+        if not banco[i]:
+            vazias.append((i, nova))
+        elif banco[i] != nova:
+            velhas.append((i, nova))
+    return {"vazias": vazias, "velhas": velhas}
+
+
+def _atualizar_em_paralelo(raw, alvos: list[tuple[str, dict]]) -> tuple[int, list[str]]:
+    """`alvos` = (uuid da proposição, campos). Update por linha, 8 em paralelo."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _um(a):
+        raw.table("proposicao").update(a[1]).eq("id", a[0]).execute()
+
+    feitas, erros = 0, []
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for a, f in [(a, ex.submit(_um, a)) for a in alvos]:
+            try:
+                f.result()
+                feitas += 1
+            except Exception as e:  # noqa: BLE001 — uma linha não derruba o ano
+                erros.append(f"{a[0]}: {type(e).__name__}")
+    return feitas, erros
+
+
+def _situacoes_camara(raw, ano: int, linhas: list[dict], reparar: bool) -> list[str]:
+    """Situação de cada proposição do ano × `ultimoStatus` do arquivo anual. A
+    situação muda com o tempo (aprovada, arquivada…) e a coleta diária só vê
+    proposição nova — sem isto o app mostraria situação velha para sempre."""
+    banco_linhas = list(_paginar(lambda: raw.table("proposicao")
+                                 .select("id,id_na_fonte,situacao")
+                                 .eq("casa_origem", "camara").eq("ano", ano)))
+    uuid = {b["id_na_fonte"]: b["id"] for b in banco_linhas}
+    cmp = situacoes_a_corrigir({b["id_na_fonte"]: b.get("situacao") for b in banco_linhas},
+                               {r["id"]: situacao_da_linha(r) for r in linhas})
+    vaz, vel = cmp["vazias"], cmp["velhas"]
+    marca = "✅" if not (vaz or vel) else "⚠️"
+    out = [f"- {marca} situação (Câmara {ano}): {len(vaz):,} sem situação no banco · "
+           f"{len(vel):,} desatualizadas"]
+    if vel:
+        out.append("  - ex.: " + "; ".join(f"{i} → {n}" for i, n in vel[:3]))
+    if reparar and (vaz or vel):
+        feitas, erros = _atualizar_em_paralelo(
+            raw, [(uuid[i], {"situacao": n}) for i, n in vaz + vel])
+        txt = f"- **reparo situação:** {feitas} gravadas do arquivo anual"
+        if erros:
+            txt += f" · ⚠️ {len(erros)} falharam (ex.: {erros[0]})"
+        out.append(txt)
+    return out
+
+
+def campos_a_atualizar(atual: dict, enr: dict) -> dict:
+    """Do enriquecimento vindo da fonte, só o que é NÃO vazio e diferente do
+    guardado. Fonte sem o campo não apaga o do banco."""
+    return {k: v for k, v in enr.items() if v and atual.get(k) != v}
+
+
+def senado_proposicoes(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
+    """Matérias do Senado apresentadas no ano: `/materia/pesquisa/lista` (a mesma
+    busca da coleta, por sigla, incluindo PLS/PLC/PDS até 2019) × banco, ids nos
+    dois sentidos. Com reparar: grava as faltantes e relê situação e tema de TODAS
+    as matérias do ano pelo detalhe (situação muda com o tempo; a coleta diária
+    só vê matéria nova). Sobras só são listadas."""
+    from concurrent.futures import ThreadPoolExecutor
+    from pipeline.coletor import PoliticaRetry
+    from pipeline.http import ClienteHttpUrllib
+    from senado.materias import (BASE, FONTE, coletar_bronze_materias,
+                                 processar_materias_para_prata, siglas_para_janela)
+    from run_materia_detalhe_senado import enriquecimento_da_materia
+
+    ini = f"{ano}-01-01"
+    bronze = coletar_bronze_materias(
+        ClienteHttpUrllib(timeout=180), data_inicio=ini, data_fim=f"{ano}-12-31",
+        siglas=siglas_para_janela(ini), politica=PoliticaRetry())
+    fonte = {str(b.payload.get("Codigo")): b for b in bronze if b.payload.get("Codigo")}
+
+    def _banco():
+        return list(_paginar(lambda: raw.table("proposicao")
+                             .select("id,id_na_fonte,situacao,tema")
+                             .eq("casa_origem", "senado")
+                             .gte("data_apresentacao", ini)
+                             .lte("data_apresentacao", f"{ano}-12-31")))
+    banco = _banco()
+    ids_banco = {b["id_na_fonte"] for b in banco}
+    faltam = sorted(set(fonte) - ids_banco)
+    sobram = sorted(ids_banco - set(fonte))
+    out = [_linha("matérias do Senado (ids)", len(fonte), len(banco))]
+    if faltam:
+        out.append(f"- faltam {len(faltam)} no banco; ex.: " + ", ".join(
+            f"{fonte[c].payload.get('DescricaoIdentificacao') or c} ({c})" for c in faltam[:5]))
+    if sobram:
+        out.append(f"- sobram {len(sobram)} no banco sem estar na busca do ano "
+                   f"(só listadas); ex.: {', '.join(sobram[:10])}")
+    sem_sit = sum(1 for b in banco if not b.get("situacao"))
+    out.append(f"- {'✅' if not sem_sit else '⚠️'} {sem_sit} matérias sem situação no banco")
+    if not reparar:
+        return out
+
+    if faltam:
+        from persistencia.repositorio import salvar_bronze, salvar_proposicoes
+        novos = [fonte[c] for c in faltam]
+        prata = processar_materias_para_prata(novos)
+        salvar_bronze(banco_sb, novos, chave_id="Codigo")
+        n = salvar_proposicoes(banco_sb, prata.aprovados, source=FONTE, source_url=BASE)
+        out.append(f"- **reparo matérias:** {n} gravadas da fonte; "
+                   f"{len(prata.quarentena)} recusadas no portão")
+        banco = _banco()
+
+    def _uma(b):
+        return b, enriquecimento_da_materia(ClienteHttpUrllib(timeout=60), PoliticaRetry(),
+                                            b["id_na_fonte"])
+    alvos: list[tuple[str, dict]] = []
+    preenchidas = mudaram = 0
+    erros: list[str] = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for f in [ex.submit(_uma, b) for b in banco]:
+            try:
+                b, enr = f.result()
+            except Exception as e:  # noqa: BLE001 — sem resposta fica fora da conta
+                erros.append(f"{type(e).__name__}: {str(e)[:80]}")
+                continue
+            campos = campos_a_atualizar(b, enr)
+            if campos:
+                alvos.append((b["id"], campos))
+                if "situacao" in campos:
+                    if b.get("situacao"):
+                        mudaram += 1
+                    else:
+                        preenchidas += 1
+    feitas, falhas = _atualizar_em_paralelo(raw, alvos)
+    txt = (f"- **reparo situação/tema:** {feitas} matérias regravadas "
+           f"({preenchidas} situações preenchidas, {mudaram} mudaram na fonte)")
+    if falhas:
+        txt += f" · ⚠️ {len(falhas)} falharam"
+    out.append(txt)
+    if erros:
+        out.append(f"- ❌ {len(erros)} matérias sem resposta da API (fora da conta); ex.: {erros[0]}")
     return out
 
 
@@ -1632,7 +1800,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,senado_proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1660,6 +1828,8 @@ def main() -> None:
             try:
                 if parte == "proposicoes":
                     saida += proposicoes(raw, BancoSupabase(raw), ano, tmp, reparar_prop)
+                elif parte == "senado_proposicoes":
+                    saida += senado_proposicoes(raw, BancoSupabase(raw), ano, reparar_prop)
                 elif parte == "votacoes":
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "votos":

@@ -266,8 +266,10 @@ def payload_do_arquivo(linha: dict) -> dict:
         "dataApresentacao": _v("dataApresentacao"),
     }
     situacao = _v("ultimoStatus_descricaoSituacao")
-    if situacao:
-        payload["statusProposicao"] = {"descricaoSituacao": situacao}
+    tramitacao = _v("ultimoStatus_descricaoTramitacao")
+    if situacao or tramitacao:
+        payload["statusProposicao"] = {"descricaoSituacao": situacao,
+                                       "descricaoTramitacao": tramitacao}
     return payload
 
 
@@ -282,8 +284,10 @@ def enriquecimento_do_arquivo(linha: dict) -> dict:
         return v or None
     det = {"keywords": _v("keywords"), "urlInteiroTeor": _v("urlInteiroTeor")}
     situacao = _v("ultimoStatus_descricaoSituacao")
-    if situacao:
-        det["statusProposicao"] = {"descricaoSituacao": situacao}
+    tramitacao = _v("ultimoStatus_descricaoTramitacao")
+    if situacao or tramitacao:
+        det["statusProposicao"] = {"descricaoSituacao": situacao,
+                                   "descricaoTramitacao": tramitacao}
     return extrair_enriquecimento_proposicao(det)
 
 

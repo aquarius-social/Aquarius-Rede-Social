@@ -4,6 +4,9 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    campos_a_atualizar,
+    situacao_da_linha,
+    situacoes_a_corrigir,
     biografia_a_preencher,
     candidatos_sem_nascimento,
     pares_partidos,
@@ -354,3 +357,30 @@ class IdentidadeTest(unittest.TestCase):
         sen = {"s": {"nome_civil": "Bebeto Silva", "data_nascimento": None},
                "t": {"nome_civil": "Ana Maria Souza", "data_nascimento": "1980-01-01"}}
         self.assertEqual(candidatos_sem_nascimento(dep, sen), [])
+
+
+class SituacaoProposicaoTest(unittest.TestCase):
+    def test_situacao_da_linha_cai_para_a_tramitacao(self):
+        self.assertEqual(situacao_da_linha({"ultimoStatus_descricaoSituacao": "Arquivada",
+                                            "ultimoStatus_descricaoTramitacao": "X"}), "Arquivada")
+        self.assertEqual(situacao_da_linha({"ultimoStatus_descricaoSituacao": " ",
+                                            "ultimoStatus_descricaoTramitacao": "Apresentação"}),
+                         "Apresentação")
+        self.assertIsNone(situacao_da_linha({"ultimoStatus_descricaoSituacao": ""}))
+
+    def test_vazia_e_velha_sao_corrigidas(self):
+        cmp = situacoes_a_corrigir({"1": None, "2": "Aguardando Parecer", "3": "Arquivada"},
+                                   {"1": "Pronta para Pauta", "2": "Arquivada", "3": "Arquivada"})
+        self.assertEqual(cmp, {"vazias": [("1", "Pronta para Pauta")],
+                               "velhas": [("2", "Arquivada")]})
+
+    def test_fonte_sem_situacao_nao_apaga_e_id_de_um_lado_so_fica_fora(self):
+        cmp = situacoes_a_corrigir({"1": "Aguardando Parecer", "2": None},
+                                   {"1": None, "9": "Arquivada"})
+        self.assertEqual(cmp, {"vazias": [], "velhas": []})
+
+    def test_campos_a_atualizar_so_o_que_mudou_e_nao_vazio(self):
+        atual = {"situacao": "Em tramitação", "tema": "Saúde"}
+        self.assertEqual(campos_a_atualizar(atual, {"situacao": "Arquivada", "tema": "Saúde"}),
+                         {"situacao": "Arquivada"})
+        self.assertEqual(campos_a_atualizar(atual, {"situacao": None, "tema": ""}), {})
