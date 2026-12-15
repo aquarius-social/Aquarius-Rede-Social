@@ -1370,8 +1370,13 @@ def _eventos_por_id(raw, casa: str, ids: list[str]) -> dict[str, dict]:
     return out
 
 
+TIPOS_FORA_DA_AGENDA = frozenset({"Teste do Painel Eletrônico"})
+
+
 def eventos_camara_do_arquivo(eventos, eventos_orgaos) -> dict[str, dict]:
-    """{id: payload no formato da API} — o mesmo que `transformar_evento` lê."""
+    """{id: payload no formato da API} — o mesmo que `transformar_evento` lê.
+    Teste do painel eletrônico (órgão TESTECOM, ~75/ano) não é evento
+    legislativo: a coleta pela API nunca o trouxe e a agenda não o mostra."""
     orgaos: dict[str, list] = {}
     for r in eventos_orgaos:
         orgaos.setdefault(r.get("idEvento"), []).append(
@@ -1379,6 +1384,8 @@ def eventos_camara_do_arquivo(eventos, eventos_orgaos) -> dict[str, dict]:
     out = {}
     for r in eventos:
         if not r.get("id") or not r.get("dataHoraInicio"):
+            continue
+        if r.get("descricaoTipo") in TIPOS_FORA_DA_AGENDA:
             continue
         out[r["id"]] = {
             "id": r["id"], "uri": r.get("uri"), "dataHoraInicio": r.get("dataHoraInicio"),
@@ -1409,7 +1416,8 @@ def _relatar_eventos(rot: str, fonte: dict, banco: dict, cmp: dict) -> list[str]
                    ("so_na_api", "fora do arquivo anual, mas publicados na API (não é sobra)"),
                    ("sem_resposta", "fora do arquivo; API sem resposta (indeterminado)")):
         if cmp.get(k):
-            out.append(f"- {len(cmp[k]):,} {txt}; ex.: {', '.join(cmp[k][:6])}")
+            ex = cmp[k] if k == "sobram" and len(cmp[k]) <= 60 else cmp[k][:6]
+            out.append(f"- {len(cmp[k]):,} {txt}; {'ids' if ex is cmp[k] else 'ex.'}: {', '.join(ex)}")
     if cmp["situacao"]:
         par = Counter((banco[k].get("situacao"), fonte[k].get("situacao")) for k in cmp["situacao"])
         out.append("- situação banco → fonte: " + "; ".join(
@@ -1433,15 +1441,26 @@ def _gravar_eventos(raw, prata: list[dict], source: str, source_url: str) -> int
     return _upsert(raw, "evento", linhas, "casa,id_fonte")
 
 
+def linhas_de_correcao(prata: list[dict], source: str) -> list[dict]:
+    """Evento que já existe: só situação e horário. O arquivo anual não traz o
+    nome do órgão nem o link do registro — regravar a linha inteira os apagaria."""
+    return [{"casa": e["casa"], "id_fonte": e["id_fonte"], "situacao": e.get("situacao"),
+             "data_hora_inicio": e.get("data_hora_inicio"), "data_hora_fim": e.get("data_hora_fim"),
+             "source": source} for e in prata]
+
+
 def _reparar_eventos(raw, payloads: dict, cmp: dict, transformar, source: str, url_de) -> str:
-    alvo = sorted(set(cmp["faltam"]) | set(cmp["situacao"]) | set(cmp["horario"]))
-    if not alvo:
-        return ""
-    prata = [transformar(payloads[k]) for k in alvo]
+    from run_orgaos import _upsert
+    faltam = cmp["faltam"]
+    corrigir = sorted(set(cmp["situacao"]) | set(cmp["horario"]))
     n = 0
-    for u in sorted({url_de(k) for k in alvo}):
-        n += _gravar_eventos(raw, [p for k, p in zip(alvo, prata) if url_de(k) == u], source, u)
-    return f"- **reparo:** {n} eventos regravados da fonte"
+    for u in sorted({url_de(k) for k in faltam}):
+        n += _gravar_eventos(raw, [transformar(payloads[k]) for k in faltam if url_de(k) == u],
+                             source, u)
+    if corrigir:
+        n += _upsert(raw, "evento", linhas_de_correcao(
+            [transformar(payloads[k]) for k in corrigir], source), "casa,id_fonte")
+    return f"- **reparo:** {len(faltam)} eventos inseridos, {len(corrigir)} com situação/horário corrigidos" if n else ""
 
 
 def eventos_camara(raw, ano: int, tmp: str, reparar: bool) -> list[str]:

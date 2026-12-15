@@ -5,6 +5,7 @@ from collections import Counter
 
 from run_reconciliar import (
     comparar_eventos,
+    linhas_de_correcao,
     separar_sobras_pela_api,
     eventos_camara_do_arquivo,
     banco_do_arquivo,
@@ -304,3 +305,16 @@ class EventosTest(unittest.TestCase):
         r = separar_sobras_pela_api(["1", "2", "3"],
                                     {"1": "existe", "2": "removida", "3": "indeterminado"})
         self.assertEqual((r["sobram"], r["so_na_api"], r["sem_resposta"]), (["2"], ["1"], ["3"]))
+
+    def test_teste_de_painel_fica_fora_da_agenda(self):
+        ev = [{"id": "1", "dataHoraInicio": "2026-02-02T15:00", "descricaoTipo": "Teste do Painel Eletrônico"},
+              {"id": "2", "dataHoraInicio": "2026-02-02T15:00", "descricaoTipo": "Audiência Pública"}]
+        self.assertEqual(list(eventos_camara_do_arquivo(ev, [])), ["2"])
+
+    def test_correcao_nao_toca_orgao_nem_link(self):
+        l = linhas_de_correcao([{"casa": "camara", "id_fonte": "1", "situacao": "Encerrada (Final)",
+                                 "data_hora_inicio": "x", "data_hora_fim": None,
+                                 "orgao_nome": None, "url": "u"}], "camara.eventos")[0]
+        self.assertNotIn("orgao_nome", l)
+        self.assertNotIn("url", l)
+        self.assertEqual(l["situacao"], "Encerrada (Final)")

@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias, emendas e órgãos defasados
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias, emendas órgãos e eventos defasados
 
 concurrency:
   group: reconciliacao
@@ -76,4 +76,7 @@ jobs:
           # Sempre: participação em órgão que a carga semanal (só a legislatura vigente)
           # não relê; data de fim e lideranças religadas. Upsert; sobras só listadas.
           AQUARIUS_RECONC_REPARAR_ORGAOS: '1'
+          # Sempre: a coleta diária lê só uma janela curta; evento encerrado/cancelado
+          # depois fica com a situação velha. Upsert; sobras (404 na API) só listadas.
+          AQUARIUS_RECONC_REPARAR_EVENTOS: '1'
         run: python run_reconciliar.py
