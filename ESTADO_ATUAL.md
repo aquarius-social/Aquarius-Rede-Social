@@ -7,7 +7,7 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
-## 🟡 Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
+## ✅ Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
 
 **Problema:** 45 pessoas têm um perfil de deputado e outro de senador, sem ligação. A trajetória
 aparece partida ao meio: Rodrigo Pacheco é deputado até 2019 num perfil e senador no outro, e o
@@ -21,7 +21,7 @@ mesmo acontece com Gleisi, Aécio, Lindbergh, Tereza Cristina e outros.
   Entra como exceção documentada na 0062.
 
 **O que mudou:**
-- **`0062_deputado_senador_um_perfil.sql` (NÃO aplicada).**
+- **`0062_deputado_senador_um_perfil.sql` — aplicada em 2026-12-15** (registro 20261215194659). Os perfis com as duas casas passaram de 4 para 49; nenhum perfil ficou órfão.
   - Funde os 45 pares. Fica o perfil do mandato que termina mais tarde (27 ficam no de senador);
     em caso de empate, fica o de deputado.
   - Move tudo o que referencia o perfil absorvido, inclusive o `id_externo`. Assim os dois
