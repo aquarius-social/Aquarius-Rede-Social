@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'Partes (vírgula): proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, autorias, senado_autorias, emendas, orgaos, senado_orgaos, liderancas, eventos, senado_eventos, identidade, despesas, ceaps'
+        description: 'Partes (vírgula): proposicoes, senado_proposicoes, votacoes, votos, presencas, senado_votacoes, discursos, senado_discursos, autorias, senado_autorias, emendas, orgaos, senado_orgaos, liderancas, eventos, senado_eventos, identidade, despesas, ceaps'
         type: string
-        default: 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps'
+        default: 'proposicoes,senado_proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps'
       anos:
         description: 'Anos (array JSON).'
         type: string
@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes e relê presenças incompletas, discursos, autorias, emendas órgãos e eventos defasados
+    - cron: '17 9 1 * *'   # mensal, dia 1 — confere; repõe proposições faltantes, atualiza a situação delas e relê presenças incompletas, discursos, autorias, emendas órgãos e eventos defasados
 
 concurrency:
   group: reconciliacao
@@ -56,10 +56,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           AQUARIUS_RECONC_ANO: ${{ matrix.ano }}
-          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps' }}
+          AQUARIUS_RECONC_PARTES: ${{ github.event.inputs.partes || 'proposicoes,senado_proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps' }}
           AQUARIUS_RECONC_REPARAR: ${{ github.event.inputs.reparar == 'true' && '1' || '0' }}
           # Sempre: proposição numerada no ano mas apresentada antes da 1ª janela de
-          # coleta (renumerada) só existe no arquivo anual — grava pelo portão.
+          # coleta (renumerada) só existe no arquivo anual — grava pelo portão. E a
+          # SITUAÇÃO (Câmara pelo arquivo, Senado pelo detalhe), que muda com o tempo
+          # e a coleta diária não relê; só grava valor não vazio (2026-12-15).
           AQUARIUS_RECONC_REPARAR_PROPOSICOES: '1'
           # Sempre: a presença gravada no dia da sessão fica incompleta (quem registra
           # depois); rebuscar a lista da sessão é upsert da fonte (2026-12-09).

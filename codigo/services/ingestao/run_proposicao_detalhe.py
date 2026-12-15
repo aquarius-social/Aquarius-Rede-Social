@@ -57,7 +57,7 @@ def main() -> None:
     feitas = puladas = vazias = falhas = 0
     inicio = time.time()
     for i, p in enumerate(props):
-        if limite is not None and (feitas + puladas + vazias + falhas) >= limite:
+        if limite is not None and (feitas + vazias + falhas) >= limite:  # só as buscadas
             break
         if p.get("situacao"):
             puladas += 1
@@ -67,7 +67,8 @@ def main() -> None:
                                     politica=politica)
             det = (corpo or {}).get("dados") or {}
             enr = extrair_enriquecimento_proposicao(det)
-            if not any(enr.values()):
+            enr = {k: v for k, v in enr.items() if v}  # vazio da fonte não apaga
+            if not enr:
                 vazias += 1
                 continue
             raw.table("proposicao").update(enr).eq("id", p["id"]).execute()

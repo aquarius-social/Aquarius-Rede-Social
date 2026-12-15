@@ -27,6 +27,21 @@ def _tem_situacao(sit) -> bool:
     return bool(_achar_primeiro(sit or {}, "DescricaoSituacao"))
 
 
+def enriquecimento_da_materia(http, politica, cod: str) -> dict:
+    """Situação e tema de UMA matéria, pela fonte (2 ou 3 chamadas). Usado aqui
+    e na reconciliação mensal (`senado_proposicoes`)."""
+    det = obter_com_retry(http, f"{BASE}/materia/{cod}", politica=politica)
+    sit = obter_com_retry(http, f"{BASE}/materia/situacaoatual/{cod}", politica=politica)
+    proc = None
+    if not _tem_situacao(sit):
+        # Arquivada: o endpoint antigo (desativado em 2026-02-01) não traz
+        # DescricaoSituacao; o substituto /processo/{idProcesso} traz.
+        idp = _achar_primeiro(det or {}, "IdentificacaoProcesso")
+        if idp:
+            proc = obter_com_retry(http, f"{BASE}/processo/{idp}", politica=politica)
+    return extrair_enriquecimento_materia(det or {}, sit or {}, proc)
+
+
 def _materias(raw, ano: int | None) -> list[dict]:
     out: list[dict] = []
     inicio = 0
@@ -64,24 +79,16 @@ def main() -> None:
     feitas = puladas = vazias = falhas = 0
     inicio = time.time()
     for i, m in enumerate(mats):
-        if limite is not None and (feitas + puladas + vazias + falhas) >= limite:
+        if limite is not None and (feitas + vazias + falhas) >= limite:  # só as buscadas
             break
         if m.get("situacao") and not forcar:
             puladas += 1
             continue
         cod = m["id_na_fonte"]
         try:
-            det = obter_com_retry(http, f"{BASE}/materia/{cod}", politica=politica)
-            sit = obter_com_retry(http, f"{BASE}/materia/situacaoatual/{cod}", politica=politica)
-            proc = None
-            if not _tem_situacao(sit):
-                # Arquivada: o endpoint antigo (desativado em 2026-02-01) não traz
-                # DescricaoSituacao; o substituto /processo/{idProcesso} traz.
-                idp = _achar_primeiro(det or {}, "IdentificacaoProcesso")
-                if idp:
-                    proc = obter_com_retry(http, f"{BASE}/processo/{idp}", politica=politica)
-            enr = extrair_enriquecimento_materia(det or {}, sit or {}, proc)
-            if not any(enr.values()):
+            enr = enriquecimento_da_materia(http, politica, cod)
+            enr = {k: v for k, v in enr.items() if v}  # vazio da fonte não apaga
+            if not enr:
                 vazias += 1
                 continue
             raw.table("proposicao").update(enr).eq("id", m["id"]).execute()

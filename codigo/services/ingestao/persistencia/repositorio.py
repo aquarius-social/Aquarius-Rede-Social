@@ -788,21 +788,35 @@ def salvar_proposicoes(
     source: str = "camara.proposicoes",
     source_url: str = BASE_CAMARA,
 ) -> int:
-    linhas = [{
-        "casa_origem": p["casa_origem"],
-        "id_na_fonte": p["id_fonte"],
-        "tipo": p["tipo"],
-        "numero": p["numero"],
-        "ano": p["ano"],
-        "identificador": p["identificador"],
-        "ementa": p["ementa"],
-        "situacao": p.get("situacao"),
-        "data_apresentacao": _data(p.get("data_apresentacao")),
-        "source": source,
-        "source_url": source_url,
-    } for p in aprovados]
-    return _upsert_lote(cliente, "proposicao", linhas,
-                        conflito="casa_origem,id_na_fonte")
+    """Upsert pela LISTA da fonte. A lista não traz situação (Câmara e Senado):
+    ela vem do detalhe ou do arquivo anual. Mandar `situacao: None` no upsert
+    apagava a que o enriquecimento gravou — toda rodada diária zerava a janela
+    (Senado nov–dez/2026: 217 matérias) e as cargas em lote zeravam anos inteiros
+    (Câmara: 49.538 de 49.733 sem situação em 2026-12-15). Por isso a linha sem
+    situação vai num upsert SEM a coluna: o Postgres mantém o valor guardado (e
+    grava nulo só quando a proposição é nova)."""
+    com_sit: list[dict] = []
+    sem_sit: list[dict] = []
+    for p in aprovados:
+        linha = {
+            "casa_origem": p["casa_origem"],
+            "id_na_fonte": p["id_fonte"],
+            "tipo": p["tipo"],
+            "numero": p["numero"],
+            "ano": p["ano"],
+            "identificador": p["identificador"],
+            "ementa": p["ementa"],
+            "data_apresentacao": _data(p.get("data_apresentacao")),
+            "source": source,
+            "source_url": source_url,
+        }
+        if p.get("situacao"):
+            linha["situacao"] = p["situacao"]
+            com_sit.append(linha)
+        else:
+            sem_sit.append(linha)
+    return (_upsert_lote(cliente, "proposicao", com_sit, conflito="casa_origem,id_na_fonte")
+            + _upsert_lote(cliente, "proposicao", sem_sit, conflito="casa_origem,id_na_fonte"))
 
 
 # -----------------------------------------------------------------------------

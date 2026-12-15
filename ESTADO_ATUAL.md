@@ -5,7 +5,33 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-09.
+Atualização: 2026-12-15.
+
+## 🟨 Matérias do Senado conferidas; situação das proposições apagada — 2026-12-15
+
+**Matérias do Senado 2018–2026 batem com a fonte**, conferidas por id, identificador e data
+de apresentação (hash por ano, banco × `/materia/pesquisa/lista` com PLS/PLC/PDS até 2019):
+- 2018–2025: idênticos (891 · 1.955 · 1.323 · 1.146 · 1.364 · 1.741 · 1.444 · 1.683).
+- 2026: 1.537 no banco × 1.566 na fonte. As 29 de diferença foram **apresentadas hoje**, depois
+  da última rodada — não é lacuna.
+- Ementa e tramitação: nenhuma matéria sem. Autoria: 9 sem em 2018 e as 29 novas de hoje.
+
+**Achado grave: a situação das proposições estava sendo apagada.**
+- Câmara: **49.538 de 49.733** proposições sem situação (2018–2026), embora o arquivo anual
+  traga situação para ~96% delas e o enriquecimento de 04/12 tenha gravado 7.983 só em 2025.
+- Senado: 217 matérias de nov–dez/2026 sem situação (a janela da coleta diária).
+- **Causa (Senado: comprovada; Câmara: [provável] a mesma):** `salvar_proposicoes` grava a
+  LISTA da fonte, que não traz situação, e mandava `situacao: null` no upsert — apagando a que
+  o detalhe gravou. O `tema` sobreviveu porque não está no upsert (PostgREST só atualiza as
+  colunas enviadas).
+- **Correção (este PR):** linha sem situação vai num upsert sem a coluna; os runners de detalhe
+  não gravam vazio por cima; a reconciliação mensal confere e atualiza a situação (Câmara pelo
+  `ultimoStatus` do arquivo; Senado pelo detalhe, parte nova `senado_proposicoes`), porque
+  situação muda com o tempo; a ingestão diária enriquece as proposições novas do ano.
+- **Pendente:** rodar a reconciliação `proposicoes,senado_proposicoes` 2018–2026 depois do merge
+  para repor as situações. Até lá o app mostra proposição sem situação.
+
+**Ainda sem conferência contra a fonte:** tramitações (Câmara e Senado) — só coleta.
 
 ## ✅ Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
 
