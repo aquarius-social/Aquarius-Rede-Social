@@ -7,6 +7,44 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## 🟡 Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
+
+**Problema:** 45 pessoas têm um perfil de deputado e outro de senador, sem ligação. A trajetória
+aparece partida ao meio: Rodrigo Pacheco é deputado até 2019 num perfil e senador no outro, e o
+mesmo acontece com Gleisi, Aécio, Lindbergh, Tereza Cristina e outros.
+
+**Como os pares foram achados.** Não foi pelo nome, porque há homônimos (Bebeto, Pedro Chaves).
+- A chave é **nome civil + data de nascimento**: na Câmara vêm do `deputados.csv` oficial; no
+  Senado, do perfil já gravado.
+- Isso dá 44 pares idênticos.
+- O 45º é José Medeiros: mesmo nascimento, 19/03/1970, e um nome a mais na Câmara ("dos Santos").
+  Entra como exceção documentada na 0062.
+
+**O que mudou:**
+- **`0062_deputado_senador_um_perfil.sql` (NÃO aplicada).**
+  - Funde os 45 pares. Fica o perfil do mandato que termina mais tarde (27 ficam no de senador);
+    em caso de empate, fica o de deputado.
+  - Move tudo o que referencia o perfil absorvido, inclusive o `id_externo`. Assim os dois
+    códigos apontam para o mesmo perfil e a coleta, que resolve pelo `id_externo`, segue nele.
+  - Copia do absorvido a biografia que falta no perfil que fica.
+  - Travas: aborta se não forem 45 pares, se um perfil aparecer em dois pares, se o perfil que
+    fica já tiver despesa da mesma fonte ou se sobrar referência ao absorvido.
+  - Ensaio só de leitura: 0 despesas, votos ou órgãos em duplicidade. Há 2 vínculos de suplente
+    no Senado que são cópias exatas (Sergio Souza, Marcondes Gadelha); a cópia do absorvido sai.
+  - O slug do perfil absorvido deixa de existir.
+- **Coleta** (`persistencia/repositorio.py::atualizacao_de_perfil`):
+  - Valor vazio da fonte não apaga mais o que está gravado. Antes, a lista da Câmara, que não
+    traz nome civil, apagaria o do Senado.
+  - Em perfil das duas casas, cada casa só preenche o que falta e só liga `ativo`. Sem isso, as
+    duas cargas trocariam nome, foto e `ativo` a cada rodada.
+- **Conferência mensal** (parte `identidade`, só no ano corrente):
+  - Completa a biografia dos deputados a partir do `deputados.csv`, só nos campos vazios. Na
+    primeira rodada foram 1.252 perfis.
+  - Lista pares deputado×senador ainda não fundidos; não funde sozinha.
+
+**Fora do alcance:** 60 perfis de senador não têm data de nascimento e não podem ser cruzados. Se
+houver mais pessoas partidas, estão entre eles.
+
 ## ✅ Eventos (agenda) fecham com a fonte — 2026-12-15 (prevalece sobre os blocos abaixo)
 
 Conferência nova em `run_reconciliar.py` (partes `eventos`, `senado_eventos`), com reparo
