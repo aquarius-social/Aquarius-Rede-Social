@@ -1510,6 +1510,83 @@ def eventos_senado(raw, ano: int, reparar: bool) -> list[str]:
     return [l for l in out if l]
 
 
+
+# -----------------------------------------------------------------------------
+# Identidade — a mesma pessoa como deputado e senador num perfil só (0062). A
+# chave é nome civil + nascimento (o nome parlamentar tem homônimos: Bebeto,
+# Pedro Chaves). Só lista: fundir mexe em tudo o que referencia o perfil, então
+# é migration conferida, nunca reparo automático.
+
+URL_DEPUTADOS = "https://dadosabertos.camara.leg.br/arquivos/deputados/csv/deputados.csv"
+
+
+def _nome_chave(s) -> str:
+    import re
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z ]", " ", s).split())
+
+
+def pares_partidos(deputados: dict[str, dict], senadores: dict[str, dict]) -> list[tuple[str, str]]:
+    """[(perfil do senador, perfil do deputado)] com nome civil e nascimento
+    iguais e perfis diferentes. Entrada: {perfil: {nome_civil, data_nascimento}}."""
+    por_chave: dict[tuple, list[str]] = {}
+    for pid, d in deputados.items():
+        if d.get("nome_civil") and d.get("data_nascimento"):
+            por_chave.setdefault((_nome_chave(d["nome_civil"]), str(d["data_nascimento"])[:10]), []).append(pid)
+    out = []
+    for sid, s in senadores.items():
+        if not (s.get("nome_civil") and s.get("data_nascimento")):
+            continue
+        for did in por_chave.get((_nome_chave(s["nome_civil"]), str(s["data_nascimento"])[:10]), []):
+            if did != sid:
+                out.append((sid, did))
+    return sorted(out)
+
+
+def biografia_a_preencher(perfil: dict, linha_csv: dict) -> dict:
+    """Campos vazios do perfil que o deputados.csv oficial preenche."""
+    mapa = {"nome_civil": "nomeCivil", "data_nascimento": "dataNascimento",
+            "naturalidade_uf": "ufNascimento", "naturalidade_municipio": "municipioNascimento"}
+    return {c: linha_csv[k].strip() for c, k in mapa.items()
+            if perfil.get(c) in (None, "") and (linha_csv.get(k) or "").strip()}
+
+
+def identidade(raw, ano: int, tmp: str, reparar: bool) -> list[str]:
+    if ano != int(_hoje()[:4]):
+        return []
+    with open(_baixar(URL_DEPUTADOS, f"{tmp}/deputados.csv"), encoding="utf-8-sig") as f:
+        csv_dep = {r["uri"].rsplit("/", 1)[1]: r for r in csv.DictReader(f, delimiter=";")}
+    ids = list(_paginar(lambda: raw.table("id_externo").select("id,profile_id,sistema,identificador")
+                        .in_("sistema", ["camara", "senado"])))
+    perfil_de = {(r["sistema"], r["identificador"]): r["profile_id"] for r in ids}
+    cols = "id,nome,nome_civil,data_nascimento,naturalidade_uf,naturalidade_municipio"
+    perfis = {r["id"]: r for r in _paginar(lambda: raw.table("profiles").select(cols)
+                                           .eq("tipo", "parlamentar"))}
+    out = []
+    preencher = []
+    for (sis, ident), pid in perfil_de.items():
+        if sis == "camara" and ident in csv_dep and pid in perfis:
+            novo = biografia_a_preencher(perfis[pid], csv_dep[ident])
+            if novo:
+                preencher.append((pid, novo))
+                perfis[pid] = {**perfis[pid], **novo}
+    if preencher:
+        out.append(f"- {len(preencher):,} perfis de deputado sem nome civil/nascimento que o deputados.csv tem")
+        if reparar:
+            for pid, novo in preencher:
+                raw.table("profiles").update(novo).eq("id", pid).execute()
+            out.append(f"- **reparo:** {len(preencher):,} perfis completados")
+    dep = {pid: perfis[pid] for (sis, _), pid in perfil_de.items() if sis == "camara" and pid in perfis}
+    sen = {pid: perfis[pid] for (sis, _), pid in perfil_de.items() if sis == "senado" and pid in perfis}
+    pares = pares_partidos(dep, sen)
+    out.insert(0, f"- {'✅' if not pares else '⚠️'} identidade: {len(pares)} pessoa(s) com perfil de deputado e "
+                  f"outro de senador (nome civil + nascimento iguais)")
+    for s_id, d_id in pares[:20]:
+        out.append(f"  - {perfis[s_id]['nome']} (senador {s_id}) = {perfis[d_id]['nome']} (deputado {d_id})")
+    return out
+
+
 def _hoje() -> str:
     from datetime import date
     return date.today().isoformat()
@@ -1536,7 +1613,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1592,6 +1669,8 @@ def main() -> None:
                     saida += eventos_camara(raw, ano, tmp, reparar_evt)
                 elif parte == "senado_eventos":
                     saida += eventos_senado(raw, ano, reparar_evt)
+                elif parte == "identidade":
+                    saida += identidade(raw, ano, tmp, reparar_org)
                 elif parte == "despesas":
                     saida += despesas_camara(raw, ano, tmp)
                 elif parte == "ceaps":

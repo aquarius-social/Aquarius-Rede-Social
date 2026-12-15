@@ -15,6 +15,7 @@ from camara.despesas import transformar_despesa
 from camara.partidos import transformar_partido
 from camara.tramitacoes import transformar_tramitacao
 from persistencia.repositorio import (
+    atualizacao_de_perfil,
     lookup_id_externo,
     lookup_partido_por_sigla,
     salvar_bronze,
@@ -231,6 +232,38 @@ class TestDeputados(unittest.TestCase):
         [a] = salvar_deputados(banco, [transformar_deputado(_dep(did=1, nome="Pedro Chaves"))])
         [b] = salvar_deputados(banco, [transformar_deputado(_dep(did=2, nome="Pedro Chaves"))])
         self.assertNotEqual(a, b)
+
+    def test_carga_da_camara_nao_apaga_nome_civil_gravado(self):
+        """A lista da Câmara não traz nome civil: regravar não pode apagar."""
+        banco = FakeBanco()
+        [pid] = salvar_deputados(banco, [transformar_deputado(_dep(did=178897, nome="Rodrigo Pacheco"))])
+        banco.tabelas["profiles"][0]["nome_civil"] = "Rodrigo Otavio Soares Pacheco"
+        salvar_deputados(banco, [transformar_deputado(_dep(did=178897, nome="Rodrigo Pacheco"))])
+        self.assertEqual(banco.tabelas["profiles"][0]["nome_civil"], "Rodrigo Otavio Soares Pacheco")
+
+    def test_perfil_das_duas_casas_nao_troca_nome_nem_desliga(self):
+        """Deputado e senador num perfil (0062): a carga da Câmara não troca o
+        nome nem desliga `ativo`; perfil só da Câmara continua sendo atualizado."""
+        banco = FakeBanco()
+        [pid] = salvar_deputados(banco, [transformar_deputado(_dep(did=4931, nome="Izalci"))])
+        perfil = banco.tabelas["profiles"][0]
+        perfil.update(nome="Izalci Lucas", ativo=True)
+        banco.tabelas["id_externo"].append({"profile_id": pid, "sistema": "senado", "identificador": "4770"})
+        linha = transformar_deputado(_dep(did=4931, nome="IZALCI"))
+        linha["ativo"] = False
+        salvar_deputados(banco, [linha])
+        self.assertEqual((perfil["nome"], perfil["ativo"]), ("Izalci Lucas", True))
+        # recusa: sem o vínculo do Senado, a Câmara manda no nome
+        banco.tabelas["id_externo"] = [e for e in banco.tabelas["id_externo"] if e["sistema"] != "senado"]
+        salvar_deputados(banco, [linha])
+        self.assertEqual((perfil["nome"], perfil["ativo"]), ("IZALCI", False))
+
+    def test_regra_de_atualizacao(self):
+        ex = {"nome": "A", "foto_url": None, "ativo": True, "nome_civil": "X"}
+        self.assertEqual(atualizacao_de_perfil({"nome": "B", "foto_url": "f", "ativo": False, "nome_civil": None}, ex, False),
+                         {"nome": "B", "foto_url": "f", "ativo": False, "nome_civil": "X"})
+        self.assertEqual(atualizacao_de_perfil({"nome": "B", "foto_url": "f", "ativo": False, "nome_civil": None}, ex, True),
+                         {"nome": "A", "foto_url": "f", "ativo": True, "nome_civil": "X"})
 
 
 # =============================================================================
