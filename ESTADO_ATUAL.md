@@ -16,7 +16,7 @@ recebe apenas situação e horário, porque o CSV não traz nome do órgão nem 
 | Recorte | Fonte | Banco |
 |---|---|---|
 | Câmara 2018–2025 (`eventos-{ano}.csv` + `eventosOrgaos`) | exato todos os anos | — |
-| Câmara 2026 | 1.981 | 2.001, das quais 21 são sobras da **0061** |
+| Câmara 2026 | 1.981 | 1.980 + 1 inserido = exato (as 21 sobras saíram com a **0061**) |
 | Senado 2018–2026 (`/comissao/agenda/mes/{AAAAMM}`) | exato | — |
 
 **Achados:**
@@ -34,7 +34,7 @@ recebe apenas situação e horário, porque o CSV não traz nome do órgão nem 
   "Encerrada (Final)" com o horário real no arquivo. Vale o arquivo.
 - **21 eventos de 2026 que a Câmara apagou** (404 na API e fora do arquivo) seguiam como
   "Convocada"/"Agendada"; um deles é uma sessão solene marcada para 16/12. A **0061** apaga
-  esses 21, com trava de contagem. **Pendente de aplicação.**
+  esses 21, com trava de contagem. **Aplicada em 2026-12-15; restam 0.**
 - **Rede:** os jobs do GitHub levaram timeout de conexão na Câmara e no Senado entre ~14h10 e
   15h20 UTC de 2026-12-15, enquanto as duas fontes respondiam normalmente fora do GitHub.
   Reexecutar o job resolve.
