@@ -4,6 +4,8 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    comparar_eventos,
+    eventos_camara_do_arquivo,
     banco_do_arquivo,
     comparar_autorias,
     comparar_discursos,
@@ -264,3 +266,35 @@ class OrgaosTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EventosTest(unittest.TestCase):
+    def test_situacao_velha_e_apontada(self):
+        f = {"1": {"situacao": "Encerrada", "data_hora_inicio": "2025-03-01T10:00:00"}}
+        b = {"1": {"situacao": "Convocada", "data_hora_inicio": "2025-03-01T10:00:00"}}
+        self.assertEqual(comparar_eventos(f, b)["situacao"], ["1"])
+
+    def test_mesma_situacao_e_hora_sem_fuso_nao_acusa(self):
+        f = {"1": {"situacao": "Realizada", "data_hora_inicio": "2025-03-27T10:00:00.000"}}
+        b = {"1": {"situacao": "Realizada", "data_hora_inicio": "2025-03-27 10:00:00"}}
+        cmp = comparar_eventos(f, b)
+        self.assertEqual((cmp["situacao"], cmp["horario"], cmp["faltam"], cmp["sobram"]), ([], [], [], []))
+
+    def test_remarcado_e_apontado(self):
+        f = {"1": {"situacao": "Agendada", "data_hora_inicio": "2025-03-02T14:00:00"}}
+        b = {"1": {"situacao": "Agendada", "data_hora_inicio": "2025-03-01T10:00:00"}}
+        self.assertEqual(comparar_eventos(f, b)["horario"], ["1"])
+
+    def test_faltam_e_sobram(self):
+        cmp = comparar_eventos({"1": {}, "2": {}}, {"2": {}, "3": {}})
+        self.assertEqual((cmp["faltam"], cmp["sobram"]), (["1"], ["3"]))
+
+    def test_arquivo_vira_payload_da_api_com_orgao(self):
+        ev = [{"id": "9", "dataHoraInicio": "2025-01-01T10:00", "situacao": "Encerrada",
+               "descricao": "x", "descricaoTipo": "Audiência", "localCamara.nome": "Plenário 4"},
+              {"id": "", "dataHoraInicio": "2025-01-01T10:00"}]
+        evo = [{"idEvento": "9", "idOrgao": "2001", "siglaOrgao": "CCJC"}]
+        p = eventos_camara_do_arquivo(ev, evo)
+        self.assertEqual(list(p), ["9"])
+        self.assertEqual(p["9"]["orgaos"], [{"id": "2001", "sigla": "CCJC"}])
+        self.assertEqual(p["9"]["localCamara"], {"nome": "Plenário 4"})
