@@ -4,6 +4,8 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    biografia_a_preencher,
+    pares_partidos,
     comparar_eventos,
     linhas_de_correcao,
     separar_sobras_pela_api,
@@ -318,3 +320,24 @@ class EventosTest(unittest.TestCase):
         self.assertNotIn("orgao_nome", l)
         self.assertNotIn("url", l)
         self.assertEqual(l["situacao"], "Encerrada (Final)")
+
+
+class IdentidadeTest(unittest.TestCase):
+    def test_mesmo_nome_civil_e_nascimento_e_par(self):
+        dep = {"d1": {"nome_civil": "RODRIGO OTÁVIO SOARES PACHECO", "data_nascimento": "1976-11-03"}}
+        sen = {"s1": {"nome_civil": "Rodrigo Otavio Soares Pacheco", "data_nascimento": "1976-11-03"}}
+        self.assertEqual(pares_partidos(dep, sen), [("s1", "d1")])
+
+    def test_homonimo_com_outro_nascimento_nao_e_par(self):
+        dep = {"d1": {"nome_civil": "Pedro Chaves", "data_nascimento": "1958-08-28"}}
+        sen = {"s1": {"nome_civil": "Pedro Chaves", "data_nascimento": "1949-01-01"}}
+        self.assertEqual(pares_partidos(dep, sen), [])
+
+    def test_perfil_ja_fundido_nao_e_par(self):
+        p = {"x": {"nome_civil": "A B", "data_nascimento": "1970-01-01"}}
+        self.assertEqual(pares_partidos(p, p), [])
+
+    def test_csv_so_preenche_o_que_falta(self):
+        perfil = {"nome_civil": "Já Gravado", "data_nascimento": None, "naturalidade_uf": None}
+        csv_ = {"nomeCivil": "OUTRO", "dataNascimento": "1970-01-01", "ufNascimento": ""}
+        self.assertEqual(biografia_a_preencher(perfil, csv_), {"data_nascimento": "1970-01-01"})

@@ -7,6 +7,44 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 
 Atualização: 2026-12-09.
 
+## 🟡 Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
+
+**Problema:** 45 pessoas têm um perfil de deputado e outro de senador, sem ligação. A trajetória
+aparece partida ao meio: Rodrigo Pacheco é deputado até 2019 num perfil e senador no outro, e o
+mesmo acontece com Gleisi, Aécio, Lindbergh, Tereza Cristina e outros.
+
+**Como os pares foram achados.** Não foi pelo nome, porque há homônimos (Bebeto, Pedro Chaves).
+- A chave é **nome civil + data de nascimento**: na Câmara vêm do `deputados.csv` oficial; no
+  Senado, do perfil já gravado.
+- Isso dá 44 pares idênticos.
+- O 45º é José Medeiros: mesmo nascimento, 19/03/1970, e um nome a mais na Câmara ("dos Santos").
+  Entra como exceção documentada na 0062.
+
+**O que mudou:**
+- **`0062_deputado_senador_um_perfil.sql` (NÃO aplicada).**
+  - Funde os 45 pares. Fica o perfil do mandato que termina mais tarde (27 ficam no de senador);
+    em caso de empate, fica o de deputado.
+  - Move tudo o que referencia o perfil absorvido, inclusive o `id_externo`. Assim os dois
+    códigos apontam para o mesmo perfil e a coleta, que resolve pelo `id_externo`, segue nele.
+  - Copia do absorvido a biografia que falta no perfil que fica.
+  - Travas: aborta se não forem 45 pares, se um perfil aparecer em dois pares, se o perfil que
+    fica já tiver despesa da mesma fonte ou se sobrar referência ao absorvido.
+  - Ensaio só de leitura: 0 despesas, votos ou órgãos em duplicidade. Há 2 vínculos de suplente
+    no Senado que são cópias exatas (Sergio Souza, Marcondes Gadelha); a cópia do absorvido sai.
+  - O slug do perfil absorvido deixa de existir.
+- **Coleta** (`persistencia/repositorio.py::atualizacao_de_perfil`):
+  - Valor vazio da fonte não apaga mais o que está gravado. Antes, a lista da Câmara, que não
+    traz nome civil, apagaria o do Senado.
+  - Em perfil das duas casas, cada casa só preenche o que falta e só liga `ativo`. Sem isso, as
+    duas cargas trocariam nome, foto e `ativo` a cada rodada.
+- **Conferência mensal** (parte `identidade`, só no ano corrente):
+  - Completa a biografia dos deputados a partir do `deputados.csv`, só nos campos vazios. Na
+    primeira rodada foram 1.252 perfis.
+  - Lista pares deputado×senador ainda não fundidos; não funde sozinha.
+
+**Fora do alcance:** 60 perfis de senador não têm data de nascimento e não podem ser cruzados. Se
+houver mais pessoas partidas, estão entre eles.
+
 ## ✅ Eventos (agenda) fecham com a fonte — 2026-12-15 (prevalece sobre os blocos abaixo)
 
 Conferência nova em `run_reconciliar.py` (partes `eventos`, `senado_eventos`), com reparo
@@ -16,7 +54,7 @@ recebe apenas situação e horário, porque o CSV não traz nome do órgão nem 
 | Recorte | Fonte | Banco |
 |---|---|---|
 | Câmara 2018–2025 (`eventos-{ano}.csv` + `eventosOrgaos`) | exato todos os anos | — |
-| Câmara 2026 | 1.981 | 2.001, das quais 21 são sobras da **0061** |
+| Câmara 2026 | 1.981 | 1.980 + 1 inserido = exato (as 21 sobras saíram com a **0061**) |
 | Senado 2018–2026 (`/comissao/agenda/mes/{AAAAMM}`) | exato | — |
 
 **Achados:**
@@ -34,7 +72,7 @@ recebe apenas situação e horário, porque o CSV não traz nome do órgão nem 
   "Encerrada (Final)" com o horário real no arquivo. Vale o arquivo.
 - **21 eventos de 2026 que a Câmara apagou** (404 na API e fora do arquivo) seguiam como
   "Convocada"/"Agendada"; um deles é uma sessão solene marcada para 16/12. A **0061** apaga
-  esses 21, com trava de contagem. **Pendente de aplicação.**
+  esses 21, com trava de contagem. **Aplicada em 2026-12-15; restam 0.**
 - **Rede:** os jobs do GitHub levaram timeout de conexão na Câmara e no Senado entre ~14h10 e
   15h20 UTC de 2026-12-15, enquanto as duas fontes respondiam normalmente fora do GitHub.
   Reexecutar o job resolve.

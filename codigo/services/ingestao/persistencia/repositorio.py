@@ -141,6 +141,37 @@ _COLS_PROFILE = (
 )
 
 
+
+def atualizacao_de_perfil(linha: dict, existente: dict, outra_casa: bool) -> dict:
+    """O que a coleta de UMA casa pode mudar num perfil que já existe.
+
+    * Nunca apaga: valor vazio da fonte não sobrescreve o que está gravado (a
+      lista da Câmara não traz nome civil nem nascimento; regravar apagaria os do
+      Senado).
+    * Perfil que também é da OUTRA casa (deputado e senador, 0062): cada casa só
+      preenche o que falta, e só liga `ativo` — senão as duas cargas trocariam
+      nome, foto e `ativo` do perfil a cada rodada."""
+    # Repete o valor gravado em vez de tirar a coluna: o upsert valida NOT NULL
+    # (ex.: `nome`) na linha proposta antes de resolver o conflito.
+    out = dict(linha)
+    for c, v in linha.items():
+        atual = existente.get(c)
+        if c in ("tipo", "slug", "source", "source_url"):
+            continue
+        if c == "ativo":
+            if v is None or (outra_casa and v is not True):
+                out[c] = atual
+        elif v is None or (outra_casa and atual is not None):
+            out[c] = atual
+    return out
+
+
+def _perfil_de_outra_casa(cliente: ClienteBanco, profile_id: str, sistema: str) -> bool:
+    outras = {"camara": "senado", "senado": "camara"}.get(sistema)
+    return bool(outras and cliente.selecionar_um(
+        "id_externo", {"profile_id": profile_id, "sistema": outras}))
+
+
 def salvar_deputados(
     cliente: ClienteBanco,
     aprovados: Sequence[dict],
@@ -171,6 +202,9 @@ def salvar_deputados(
         existente = (cliente.selecionar_um("profiles", {"id": vinculo["profile_id"]})
                      if vinculo and vinculo.get("profile_id") else None)
         if existente is not None:
+            linha_profile = atualizacao_de_perfil(
+                linha_profile, existente,
+                _perfil_de_outra_casa(cliente, existente["id"], d["sistema_externo"]))
             linha_profile["id"] = existente["id"]
             linha_profile["slug"] = existente["slug"]
             [perfil] = cliente.upsert("profiles", [linha_profile], conflito="id")
@@ -368,6 +402,9 @@ def salvar_senadores(
             existente = (cliente.selecionar_um("profiles", {"id": vinc["profile_id"]})
                          if vinc and vinc.get("profile_id") else None)
             if existente is not None:
+                linha_profile = atualizacao_de_perfil(
+                    linha_profile, existente,
+                    _perfil_de_outra_casa(cliente, existente["id"], "senado"))
                 linha_profile["id"] = existente["id"]
                 linha_profile["slug"] = existente["slug"]
                 [perfil] = cliente.upsert("profiles", [linha_profile], conflito="id")
