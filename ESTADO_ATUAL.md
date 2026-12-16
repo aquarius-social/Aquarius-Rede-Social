@@ -36,17 +36,23 @@ de apresentação (hash por ano, banco × `/materia/pesquisa/lista` com PLS/PLC/
 - **Renumeradas (PR 76, rodado):** 43, todas apresentadas em 2018 e renumeradas para 2019–2026;
   número oficial regravado. Restam 9 sem situação (Câmara, apresentadas no dia).
 
-**Tramitações — conferidas por amostra (2026-12-16), defasadas:**
-- Câmara: 8 de 40 divergem; 7 tiveram tramitação nova que nunca entrou (a 8ª é duplicata
-  exata na própria fonte). Senado: 20 de 40, algumas muito (PL 2025/2019: 19 no banco × 227
-  na fonte, mesma data final — a fonte passou a publicar o histórico no `/processo`).
+**Tramitações — reconciliadas 2018–2026 (2026-12-16):**
+- **Câmara — estava defasada, reparada.** Defasadas/regravadas por ano: 2018 470, 2019 1.455,
+  2020 1.212, 2021 871, 2022 558, 2023 901, 2024 920, 2025 1.168, **2026 3.656 de 7.488**.
+  Banco: 655.035 → ~690 mil linhas. Amostra pós-reparo contra a API: 35/35 batem (15 de
+  2018–2025, 10 de 2023, 10 de 2026).
 - Causa: os backfills de tramitação são "uma vez só" (pulam quem já tem) e a coleta diária só
-  traz tramitação de proposição NOVA. `synced_at` não muda no upsert, então não serve de sinal.
-- Correção: `run_tramitacoes_recentes.py` na ingestão diária (Câmara: `/proposicoes?dataInicio`
+  trazia tramitação de proposição NOVA. `synced_at` não muda no upsert, então não serve de sinal.
+- **Senado — já estava certo; o alarme era falso.** O `/processo` repete o mesmo informe
+  (PL 2025/2019 = matéria 136164: 227 linhas, 19 informes distintos; um repetido 109×). O banco
+  guarda 1 por sequência. Amostra contando distintos: 20/20 batem. Os "132–1.021 por ano" da
+  reconciliação eram essas repetições; o "reparo" regravou dado igual. Só 13 linhas duplicadas
+  de verdade (12 matérias). PR 78 faz a reconciliação comparar informes distintos.
+- Correção permanente: `run_tramitacoes_recentes.py` na ingestão diária (Câmara: `/proposicoes?dataInicio`
   filtra por tramitação; Senado: `/materia/atualizadas`, depreciado — se cair, pula com aviso) e
-  partes `tramitacoes`/`senado_tramitacoes` na reconciliação mensal (Câmara: `ultimoStatus_sequencia`
-  do arquivo × maior sequência no banco; Senado: nº de informes do `/processo` × banco).
-- **Pendente:** rodar `tramitacoes,senado_tramitacoes` 2018–2026 depois do merge.
+  partes `tramitacoes`/`senado_tramitacoes` na reconciliação mensal.
+- ⚠️ Na 1ª rodada, 2023 pendurou 3h+ (Câmara: timeout de rede; Senado: sem saída). Rerodado só
+  2023: 31 min, OK. Se repetir na mensal, investigar chamada ao Senado sem timeout efetivo.
 
 ## ✅ Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
 
