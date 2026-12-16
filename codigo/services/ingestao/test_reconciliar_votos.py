@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    informes_distintos,
     tramitacoes_defasadas,
     renumeradas,
     campos_a_atualizar,
@@ -397,6 +398,14 @@ class SituacaoProposicaoTest(unittest.TestCase):
 
 
 class TramitacoesTest(unittest.TestCase):
+    def test_informe_repetido_na_fonte_conta_uma_vez(self):
+        # 136164: a fonte repete o mesmo informe; banco guarda 1 por sequência.
+        ap = [{"sequencia": 1}, {"sequencia": 5}, {"sequencia": 5}, {"sequencia": 5}]
+        self.assertEqual(informes_distintos(ap), 2)
+
+    def test_informe_novo_na_fonte_conta(self):
+        self.assertEqual(informes_distintos([{"sequencia": i} for i in (1, 2, 3)]), 3)
+
     def test_defasada_e_sem_nenhuma_acusam(self):
         self.assertEqual(tramitacoes_defasadas({"1": 14, "2": 20, "3": 0}, {"1": 17, "2": 20, "3": 4}),
                          ["1", "3"])

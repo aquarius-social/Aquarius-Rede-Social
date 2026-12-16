@@ -1330,6 +1330,14 @@ def tramitacoes_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list
     return out
 
 
+def informes_distintos(aprovados: list[dict]) -> int:
+    """Nº de informes DISTINTOS da fonte. O `/processo` do Senado repete o mesmo
+    informe (mesmo id, data e texto) — já visto 109 vezes numa matéria (136164).
+    A sequência é o posto do id, então as cópias caem na mesma chave e o banco
+    guarda uma só: comparar o total bruto acusa defasagem que não existe."""
+    return len({a.get("sequencia") for a in aprovados})
+
+
 def tramitacoes_senado(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
     """Senado não tem arquivo anual: para cada matéria apresentada no ano, o
     `/processo` da fonte × banco (nº de informes). A sequência do Senado é o
@@ -1375,9 +1383,10 @@ def tramitacoes_senado(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
                 sem_proc += 1
                 continue
             n_banco = seq.get(m["id"], (0, 0))[0]
-            if len(aprovados) > n_banco:
+            n_fonte = informes_distintos(aprovados)
+            if n_fonte > n_banco:
                 faltam.append((m, aprovados))
-            elif len(aprovados) < n_banco:
+            elif n_fonte < n_banco:
                 sobram.append(m["id_na_fonte"])
     marca = "✅" if not faltam else "⚠️"
     out = [f"- {marca} tramitação (Senado {ano}): {len(faltam):,} de {len(mats):,} matérias "
