@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    renumeradas,
     campos_a_atualizar,
     situacao_da_linha,
     situacoes_a_corrigir,
@@ -384,3 +385,11 @@ class SituacaoProposicaoTest(unittest.TestCase):
         self.assertEqual(campos_a_atualizar(atual, {"situacao": "Arquivada", "tema": "Saúde"}),
                          {"situacao": "Arquivada"})
         self.assertEqual(campos_a_atualizar(atual, {"situacao": None, "tema": ""}), {})
+
+    def test_renumerada_e_detectada_pelo_id(self):
+        banco = {"2190265": {"tipo": "PL", "numero": 11276, "ano": 2018},
+                 "1": {"tipo": "MP", "numero": 5, "ano": 2022}}
+        linhas = [{"id": "2190265", "siglaTipo": "PL", "numero": "1818", "ano": "2022"},
+                  {"id": "1", "siglaTipo": "MPV", "numero": "5", "ano": "2022"},
+                  {"id": "9", "siglaTipo": "PL", "numero": "1", "ano": "2022"}]
+        self.assertEqual([r["id"] for r in renumeradas(banco, linhas)], ["2190265"])

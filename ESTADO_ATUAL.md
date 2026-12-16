@@ -28,8 +28,13 @@ de apresentação (hash por ano, banco × `/materia/pesquisa/lista` com PLS/PLC/
   não gravam vazio por cima; a reconciliação mensal confere e atualiza a situação (Câmara pelo
   `ultimoStatus` do arquivo; Senado pelo detalhe, parte nova `senado_proposicoes`), porque
   situação muda com o tempo; a ingestão diária enriquece as proposições novas do ano.
-- **Pendente:** rodar a reconciliação `proposicoes,senado_proposicoes` 2018–2026 depois do merge
-  para repor as situações. Até lá o app mostra proposição sem situação.
+- **Reparo rodado (run 49670283295, 2026-12-16):** situação reposta. Restam sem situação só 9
+  proposições da Câmara de 2026 (apresentadas no dia; a fonte ainda não tem situação) e 43 de
+  2018 que a Câmara **renumerou** (PL 11276/2018 → PL 1818/2022, mesmo id): o banco guardava o
+  número antigo e a conferência do ano novo não as via. Senado: 0 sem situação em todos os anos;
+  163 situações de 2026 tinham mudado na fonte e foram atualizadas.
+- **Renumeradas (PR seguinte):** a reconciliação compara tipo/número/ano por id e regrava o
+  número oficial do arquivo.
 
 **Ainda sem conferência contra a fonte:** tramitações (Câmara e Senado) — só coleta.
 
