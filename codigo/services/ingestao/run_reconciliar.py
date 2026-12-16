@@ -151,27 +151,34 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         out.append(_linha(f"proposição {tipo}", fonte[tipo], banco))
 
     ids = [r["id"] for r in linhas]
-    no_banco: set[str] = set()
+    no_banco: dict[str, dict] = {}
     for i in range(0, len(ids), 200):
-        res = (raw.table("proposicao").select("id_na_fonte")
+        res = (raw.table("proposicao").select("id_na_fonte,tipo,numero,ano")
                .eq("casa_origem", "camara").in_("id_na_fonte", ids[i:i + 200]).execute())
-        no_banco |= {x["id_na_fonte"] for x in res.data or []}
+        no_banco |= {x["id_na_fonte"]: x for x in res.data or []}
     faltam = [r for r in linhas if r["id"] not in no_banco]
-    if not faltam:
+    renum = renumeradas(no_banco, linhas)
+    if not faltam and not renum:
         if reparar:
             out.append(_enriquecer_do_arquivo(raw, ano, linhas))
         out += _situacoes_camara(raw, ano, linhas, reparar)
         return out
-    antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
-    out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
-               f"toda janela de coleta); ex.: " + ", ".join(
-                   f"{r['siglaTipo']} {r['numero']}/{r['ano']} (id {r['id']}, apres. "
-                   f"{(r.get('dataApresentacao') or '?')[:10]})" for r in faltam[:5]))
+    if faltam:
+        antes = sum(1 for r in faltam if (r.get("dataApresentacao") or "")[:4] < "2018")
+        out.append(f"- faltam {len(faltam)} ids ({antes} apresentados antes de 2018 — fora de "
+                   f"toda janela de coleta); ex.: " + ", ".join(
+                       f"{r['siglaTipo']} {r['numero']}/{r['ano']} (id {r['id']}, apres. "
+                       f"{(r.get('dataApresentacao') or '?')[:10]})" for r in faltam[:5]))
+    if renum:
+        out.append(f"- {len(renum)} renumeradas na fonte (o banco guarda o número antigo); ex.: "
+                   + ", ".join(f"{no_banco[r['id']]['tipo']} {no_banco[r['id']]['numero']}/"
+                               f"{no_banco[r['id']]['ano']} → {r['siglaTipo']} {r['numero']}/{r['ano']}"
+                               for r in renum[:5]))
     if reparar:
         from camara.proposicoes import FONTE, payload_do_arquivo, processar_para_prata
         from persistencia.repositorio import salvar_bronze, salvar_proposicoes
         from pipeline.camadas import RegistroBronze
-        bronze = [RegistroBronze.de(FONTE, url, payload_do_arquivo(r)) for r in faltam]
+        bronze = [RegistroBronze.de(FONTE, url, payload_do_arquivo(r)) for r in faltam + renum]
         prata = processar_para_prata(bronze)
         salvar_bronze(banco_sb, bronze)
         n = salvar_proposicoes(banco_sb, prata.aprovados)
@@ -181,6 +188,22 @@ def proposicoes(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
         # depois de gravar: as recém-repostas também precisam de tema/inteiro teor
         out.append(_enriquecer_do_arquivo(raw, ano, linhas))
     out += _situacoes_camara(raw, ano, linhas, reparar)
+    return out
+
+
+def renumeradas(banco: dict[str, dict], linhas: list[dict]) -> list[dict]:
+    """Linhas do arquivo cujo id está no banco com OUTRO tipo/número/ano: a Câmara
+    renumera (PL 11276/2018 virou PL 1818/2022, mesmo id). O id é a identidade;
+    o número que vale é o da fonte hoje."""
+    out = []
+    for r in linhas:
+        b = banco.get(r["id"])
+        if b is None:
+            continue
+        fonte = (TIPOS_FONTE.get(r.get("siglaTipo"), r.get("siglaTipo")),
+                 str(r.get("numero")), str(r.get("ano")))
+        if fonte != (b.get("tipo"), str(b.get("numero")), str(b.get("ano"))):
+            out.append(r)
     return out
 
 
