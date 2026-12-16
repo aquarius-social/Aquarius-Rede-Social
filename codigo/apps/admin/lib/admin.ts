@@ -65,3 +65,25 @@ export function haQuanto(iso: string | null): string {
   if (h < 48) return `há ${h} h`;
   return `há ${Math.round(h / 24)} dias`;
 }
+
+// Feed, fase A (migration 0064): fila editorial de posts e a decisão do revisor.
+export interface PostNaFila {
+  id: string; tipo: string; titulo: string; corpo: string; status: string;
+  confianca_ia: number | null; gerador: string; source_url: string;
+  data_fato: string; gerado_em: string; n_perfis: number;
+}
+
+export async function filaEditorial(limite = 100): Promise<PostNaFila[]> {
+  const { data, error } = await supabase.rpc('admin_fila_editorial', { p_limite: limite });
+  if (error) throw error;
+  return ((data ?? []) as any[]).map((p) => ({
+    ...p, n_perfis: Number(p.n_perfis), confianca_ia: p.confianca_ia == null ? null : Number(p.confianca_ia),
+  }));
+}
+
+/** Aprovar publica; recusar e retratar exigem motivo (o banco recusa sem). */
+export async function revisarPost(postId: string, decisao: 'aprovado' | 'recusado' | 'retratado', motivo?: string): Promise<string> {
+  const { data, error } = await supabase.rpc('revisar_post', { p_post_id: postId, p_decisao: decisao, p_motivo: motivo ?? null });
+  if (error) throw error;
+  return data as string;
+}

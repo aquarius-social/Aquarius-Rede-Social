@@ -407,6 +407,73 @@ export async function destaquesFeed(limite = 24): Promise<FeedPost[]> {
   });
 }
 
+/* ── Feed editorial (migration 0064) ──────────────────────────────────────────
+ * Posts PUBLICADOS (a RLS só entrega esses ao app; o que está em revisão não
+ * sai do admin). Fase A: votações nominais de plenário, texto por modelo, todos
+ * aprovados por um humano antes de chegar aqui. */
+export interface PostEditorial {
+  id: string;
+  tipo: string;
+  titulo: string;
+  corpo: string;
+  casa: 'camara' | 'senado' | null;
+  sourceUrl: string;
+  dataFato: string;
+  syncedAt: string;
+  /** Autoria da proposição (papel 'autoria'), na ordem da fonte. */
+  autores: { id: string; nome: string; sigla: string | null; uf: string | null }[];
+}
+
+const SELECT_POST = 'id, tipo, titulo, corpo, source, source_url, data_fato, synced_at';
+
+async function _montarPosts(linhas: any[]): Promise<PostEditorial[]> {
+  const ids = linhas.map((l) => l.id);
+  const autoria = new Map<string, string[]>();
+  if (ids.length) {
+    const { data } = await supabase.from('post_perfil').select('post_id, perfil_id, ordem')
+      .in('post_id', ids).eq('papel', 'autoria').order('ordem');
+    for (const r of (data ?? []) as any[]) autoria.set(r.post_id, [...(autoria.get(r.post_id) ?? []), r.perfil_id]);
+  }
+  const perfis = [...new Set([...autoria.values()].flat())];
+  const info = new Map<string, any>();
+  if (perfis.length) {
+    const { data } = await supabase.from('parlamentar_publico')
+      .select('id, nome, partido_sigla_atual, uf_atual').in('id', perfis);
+    for (const a of (data ?? []) as any[]) info.set(a.id, a);
+  }
+  return linhas.map((l) => ({
+    id: l.id, tipo: l.tipo, titulo: l.titulo, corpo: l.corpo,
+    casa: String(l.source).startsWith('camara') ? 'camara' : String(l.source).startsWith('senado') ? 'senado' : null,
+    sourceUrl: l.source_url, dataFato: l.data_fato, syncedAt: l.synced_at,
+    autores: (autoria.get(l.id) ?? []).filter((id) => info.has(id)).map((id) => {
+      const a = info.get(id);
+      return { id, nome: a.nome, sigla: a.partido_sigla_atual ?? null, uf: a.uf_atual ?? null };
+    }),
+  }));
+}
+
+export async function postsEditoriais(limite = 30): Promise<PostEditorial[]> {
+  const { data, error } = await supabase.from('post').select(SELECT_POST)
+    .eq('status', 'publicado').order('data_fato', { ascending: false }).limit(limite);
+  if (error) throw error;
+  return _montarPosts((data ?? []) as any[]);
+}
+
+/** Posts em que algum perfil seguido aparece (autoria ou voto). */
+export async function postsDePerfis(perfilIds: string[], limite = 30): Promise<PostEditorial[]> {
+  if (!perfilIds.length) return [];
+  const { data: pp, error: e1 } = await supabase.from('post_perfil').select('post_id')
+    .in('perfil_id', perfilIds.slice(0, 200)).limit(1000);
+  if (e1) throw e1;
+  const ids = [...new Set(((pp ?? []) as any[]).map((r) => r.post_id))];
+  if (!ids.length) return [];
+  const { data, error } = await supabase.from('post').select(SELECT_POST)
+    .in('id', ids.slice(0, 300)).eq('status', 'publicado')
+    .order('data_fato', { ascending: false }).limit(limite);
+  if (error) throw error;
+  return _montarPosts((data ?? []) as any[]);
+}
+
 /* ── Agenda / Calendário (área de eventos, view evento_publico) ────────────── */
 export interface Evento {
   id: string;

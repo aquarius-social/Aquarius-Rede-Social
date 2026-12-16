@@ -5,7 +5,26 @@ ler (depois do `CLAUDE.md`). Complementos: `PLANO.md` (roadmap em ondas),
 `RELATORIO_DESENVOLVIMENTO.md` (fotografia por camada, também publicada como página),
 `MELHORIAS.md` (backlog A–I), `HISTORICO.md` (marcos e números de ingestão).
 
-Atualização: 2026-12-15.
+Atualização: 2026-12-16.
+
+## 🟦 Feed, fase A — posts de votação com revisão editorial — 2026-12-16
+
+Primeiro post real do Feed, **sem IA**: votação nominal de MÉRITO em PLENÁRIO vira post por
+modelo de texto (só campos da fonte: título oficial, resultado, votos nominais, ementa).
+- **Migration 0064** (`post`, `post_perfil`, `editorial_review`): fonte obrigatória
+  (`source_url` https, `synced_at`); **freio no banco** — trigger recusa `publicado` com
+  confiança nula ou < 0,65 sem a última decisão `aprovado`; `revisar_post()` e
+  `admin_fila_editorial()` só para admin; RLS: app lê só `publicado`. Testada em transação
+  desfeita (7 casos aceita/recusa). **Pendente: aplicar após o merge.**
+- **Gerador** `posts/votacao.py` + `run_posts_votacoes.py` (passo na ingestão diária,
+  `continue-on-error`): seleção por título (30 títulos reais classificados) + órgão `PLEN` na
+  API da Câmara; vincula autoria + votos (papéis). Confiança nula → todos vão à fila.
+- **Admin › Revisão:** fila real com Aprovar (publica) / Recusar (motivo obrigatório).
+- **App › Feed:** posts publicados no topo do "Para Você"; "Seguindo" por perfil vinculado.
+- **Lacuna:** 26 de 70 votações nominais da Câmara (180 dias) apontam para proposição
+  ANTERIOR a 2018 (ex.: PEC 26/2026 apensada à PEC 287/2016) e ficam sem post — o gerador
+  não inventa o vínculo. Correção é de dado: ingerir as proposições de `proposicoesAfetadas`.
+- Volume esperado: ~10–20 posts/mês (dezembro: 14 em 90 dias pelos títulos).
 
 ## 🟨 Matérias do Senado conferidas; situação das proposições apagada — 2026-12-15
 

@@ -170,6 +170,19 @@ jobs:
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
           python run_orgaos.py
 
+      # Feed, fase A (migration 0064): votação nominal de mérito em plenário vira
+      # post por modelo de texto, em REVISÃO (nunca publica sozinho). Não bloqueia
+      # a ingestão se falhar.
+      - name: Posts de votações (fila editorial)
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_POSTS_DIAS: '7'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          python run_posts_votacoes.py
+
       # Indicadores derivados (migration 0037): alinhamento/coesão são uma view
       # MATERIALIZADA sobre os votos nominais — recalcula depois de cada ingestão.
       - name: Recalcular indicadores (alinhamento e coesão)

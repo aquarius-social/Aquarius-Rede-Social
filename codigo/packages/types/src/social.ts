@@ -90,7 +90,9 @@ export type PostStatus =
   | 'revisao'
   | 'agendado'
   | 'publicado'
-  | 'retratado';
+  | 'retratado'
+  /** Recusado na revisão editorial (migration 0064); nunca chega ao feed. */
+  | 'recusado';
 
 export interface PostMetrics {
   likes: number;
