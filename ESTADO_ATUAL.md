@@ -33,10 +33,20 @@ de apresentação (hash por ano, banco × `/materia/pesquisa/lista` com PLS/PLC/
   2018 que a Câmara **renumerou** (PL 11276/2018 → PL 1818/2022, mesmo id): o banco guardava o
   número antigo e a conferência do ano novo não as via. Senado: 0 sem situação em todos os anos;
   163 situações de 2026 tinham mudado na fonte e foram atualizadas.
-- **Renumeradas (PR seguinte):** a reconciliação compara tipo/número/ano por id e regrava o
-  número oficial do arquivo.
+- **Renumeradas (PR 76, rodado):** 43, todas apresentadas em 2018 e renumeradas para 2019–2026;
+  número oficial regravado. Restam 9 sem situação (Câmara, apresentadas no dia).
 
-**Ainda sem conferência contra a fonte:** tramitações (Câmara e Senado) — só coleta.
+**Tramitações — conferidas por amostra (2026-12-16), defasadas:**
+- Câmara: 8 de 40 divergem; 7 tiveram tramitação nova que nunca entrou (a 8ª é duplicata
+  exata na própria fonte). Senado: 20 de 40, algumas muito (PL 2025/2019: 19 no banco × 227
+  na fonte, mesma data final — a fonte passou a publicar o histórico no `/processo`).
+- Causa: os backfills de tramitação são "uma vez só" (pulam quem já tem) e a coleta diária só
+  traz tramitação de proposição NOVA. `synced_at` não muda no upsert, então não serve de sinal.
+- Correção: `run_tramitacoes_recentes.py` na ingestão diária (Câmara: `/proposicoes?dataInicio`
+  filtra por tramitação; Senado: `/materia/atualizadas`, depreciado — se cair, pula com aviso) e
+  partes `tramitacoes`/`senado_tramitacoes` na reconciliação mensal (Câmara: `ultimoStatus_sequencia`
+  do arquivo × maior sequência no banco; Senado: nº de informes do `/processo` × banco).
+- **Pendente:** rodar `tramitacoes,senado_tramitacoes` 2018–2026 depois do merge.
 
 ## ✅ Identidade: deputado e senador num perfil só — 2026-12-15 (prevalece sobre os blocos abaixo)
 

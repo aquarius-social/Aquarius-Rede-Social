@@ -12,6 +12,11 @@ Partes (`AQUARIUS_RECONC_PARTES`, padrão todas):
                 apresentadas antes de 2018, que nenhuma janela de coleta vê). Confere
                 também a SITUAÇÃO de cada uma × `ultimoStatus` do arquivo; com
                 reparar, grava a vazia e a desatualizada (nunca apaga).
+  tramitacoes — Câmara: última sequência de cada proposição do ano
+                (`ultimoStatus_sequencia` do arquivo) × banco; com reparar,
+                rebusca a tramitação das defasadas.
+  senado_tramitacoes — Senado: nº de informes do `/processo` × banco por matéria
+                do ano; com reparar, regrava as que têm informes a menos.
   senado_proposicoes — matérias do Senado: busca do ano na API × banco, ids nos
                 dois sentidos; com reparar, grava as faltantes e relê situação e
                 tema de todas pelo detalhe (só grava valor não vazio que mudou).
@@ -1252,6 +1257,144 @@ def autorias_senado(raw, ano: int, reparar: bool) -> list[str]:
     return out
 
 
+def _seq_por_prop(raw, uuids: list[str]) -> dict[str, tuple[int, int]]:
+    """{uuid: (nº de tramitações, maior sequência)} no banco. Lotes de 100
+    proposições, paginados por id (o PostgREST corta em 1000 linhas)."""
+    out: dict[str, list[int]] = {}
+    for i in range(0, len(uuids), 100):
+        lote = uuids[i:i + 100]
+        for t in _paginar(lambda l=lote: raw.table("tramitacao")
+                          .select("id,proposicao_id,sequencia").in_("proposicao_id", l)):
+            out.setdefault(t["proposicao_id"], []).append(t["sequencia"] or 0)
+    return {k: (len(v), max(v)) for k, v in out.items()}
+
+
+def tramitacoes_defasadas(banco_max: dict[str, int], fonte_ult: dict[str, int]) -> list[str]:
+    """Ids (na fonte) cuja última sequência no banco é MENOR que a da fonte — ou
+    sem tramitação nenhuma no banco. Fonte sem sequência não acusa nada."""
+    return sorted(i for i, ult in fonte_ult.items()
+                  if ult and banco_max.get(i, 0) < ult)
+
+
+def tramitacoes_camara(raw, banco_sb, ano: int, tmp: str, reparar: bool) -> list[str]:
+    """Última tramitação de cada proposição do ano: `ultimoStatus_sequencia` do
+    arquivo anual × maior sequência no banco. A carga de tramitação era "uma vez
+    só" (pulava quem já tinha); com reparar, rebusca as defasadas na API."""
+    from concurrent.futures import ThreadPoolExecutor
+    from camara.tramitacoes import rodada_tramitacoes
+    from contrato.canario import EstadoContrato
+    from persistencia.repositorio import salvar_tramitacoes
+    from pipeline.coletor import PoliticaRetry
+    from pipeline.http import ClienteHttpUrllib
+
+    arq = _baixar(URL_PROP.format(ano=ano), f"{tmp}/prop_tram.csv")
+    fonte_ult: dict[str, int] = {}
+    with open(arq, encoding="utf-8-sig") as f:
+        for r in csv.DictReader(f, delimiter=";"):
+            if r.get("siglaTipo") in TIPOS_FONTE and r.get("ano") == str(ano):
+                try:
+                    fonte_ult[r["id"]] = int(r.get("ultimoStatus_sequencia") or 0)
+                except ValueError:
+                    fonte_ult[r["id"]] = 0
+    props = list(_paginar(lambda: raw.table("proposicao").select("id,id_na_fonte")
+                          .eq("casa_origem", "camara").eq("ano", ano)))
+    uuid = {p["id_na_fonte"]: p["id"] for p in props}
+    seq = _seq_por_prop(raw, list(uuid.values()))
+    banco_max = {i: seq.get(u, (0, 0))[1] for i, u in uuid.items()}
+    defas = [i for i in tramitacoes_defasadas(banco_max, fonte_ult) if i in uuid]
+    sem = sum(1 for i in defas if banco_max.get(i, 0) == 0)
+    marca = "✅" if not defas else "⚠️"
+    out = [f"- {marca} tramitação (Câmara {ano}): {len(defas):,} de {len(uuid):,} defasadas "
+           f"({sem} sem nenhuma)"]
+    if not (reparar and defas):
+        return out
+
+    def _uma(id_fonte):
+        rt = rodada_tramitacoes(ClienteHttpUrllib(timeout=90), id_fonte, canario_validado=True,
+                                linha_base=None, politica=PoliticaRetry())
+        if rt.estado in (EstadoContrato.FALHA, EstadoContrato.QUEBRA) or rt.prata is None:
+            raise RuntimeError(f"contrato {rt.estado}")
+        return salvar_tramitacoes(banco_sb, rt.prata.aprovados)
+    feitas, linhas, erros = 0, 0, []
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for i, f in [(i, ex.submit(_uma, i)) for i in defas]:
+            try:
+                linhas += f.result()
+                feitas += 1
+            except Exception as e:  # noqa: BLE001 — uma proposição não derruba o ano
+                erros.append(f"{i}: {type(e).__name__}")
+    txt = f"- **reparo tramitação:** {feitas} proposições regravadas ({linhas:,} linhas)"
+    if erros:
+        txt += f" · ⚠️ {len(erros)} falharam (ex.: {erros[0]})"
+    out.append(txt)
+    return out
+
+
+def tramitacoes_senado(raw, banco_sb, ano: int, reparar: bool) -> list[str]:
+    """Senado não tem arquivo anual: para cada matéria apresentada no ano, o
+    `/processo` da fonte × banco (nº de informes). A sequência do Senado é o
+    posto do informe por id; quando a fonte insere informe antigo, os postos
+    mudam — por isso a regravação é da matéria inteira. Sobras só são listadas."""
+    from concurrent.futures import ThreadPoolExecutor
+    from contrato.canario import EstadoContrato
+    from persistencia.repositorio import salvar_tramitacoes
+    from pipeline.coletor import PoliticaRetry
+    from pipeline.http import ClienteHttpUrllib
+    from run_tramitacoes_senado import _id_processo
+    from senado.tramitacoes import BASE, rodada_tramitacoes_senado
+
+    mats = list(_paginar(lambda: raw.table("proposicao").select("id,id_na_fonte")
+                         .eq("casa_origem", "senado")
+                         .gte("data_apresentacao", f"{ano}-01-01")
+                         .lte("data_apresentacao", f"{ano}-12-31")))
+    seq = _seq_por_prop(raw, [m["id"] for m in mats])
+
+    def _uma(m):
+        http, pol = ClienteHttpUrllib(timeout=90), PoliticaRetry()
+        idp = _id_processo(http, m["id_na_fonte"], pol)
+        if not idp:
+            return m, None
+        rt = rodada_tramitacoes_senado(http, idp, m["id_na_fonte"], canario_validado=True,
+                                       linha_base=None, politica=pol)
+        if rt.estado in (EstadoContrato.FALHA, EstadoContrato.QUEBRA) or rt.prata is None:
+            raise RuntimeError(f"contrato {rt.estado}")
+        return m, rt.prata.aprovados
+
+    faltam: list[tuple[dict, list]] = []
+    sobram: list[str] = []
+    sem_proc = 0
+    erros: list[str] = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for f in [ex.submit(_uma, m) for m in mats]:
+            try:
+                m, aprovados = f.result()
+            except Exception as e:  # noqa: BLE001 — sem resposta fica fora da conta
+                erros.append(f"{type(e).__name__}: {str(e)[:60]}")
+                continue
+            if aprovados is None:
+                sem_proc += 1
+                continue
+            n_banco = seq.get(m["id"], (0, 0))[0]
+            if len(aprovados) > n_banco:
+                faltam.append((m, aprovados))
+            elif len(aprovados) < n_banco:
+                sobram.append(m["id_na_fonte"])
+    marca = "✅" if not faltam else "⚠️"
+    out = [f"- {marca} tramitação (Senado {ano}): {len(faltam):,} de {len(mats):,} matérias "
+           f"com informes a menos no banco"
+           + (f" · {sem_proc} sem processo" if sem_proc else "")]
+    if sobram:
+        out.append(f"- {len(sobram)} com informes a MAIS no banco (só listadas); ex.: "
+                   f"{', '.join(sobram[:10])}")
+    if erros:
+        out.append(f"- ❌ {len(erros)} matérias sem resposta da API (fora da conta); ex.: {erros[0]}")
+    if reparar and faltam:
+        linhas = sum(salvar_tramitacoes(banco_sb, ap, source="senado.tramitacoes", source_url=BASE)
+                     for _, ap in faltam)
+        out.append(f"- **reparo tramitação:** {len(faltam)} matérias regravadas ({linhas:,} linhas)")
+    return out
+
+
 def _paginar(fabrica, tam: int = 1000):
     """Paginação por chave (id): `fabrica()` devolve a consulta nova a cada página."""
     ultimo = None
@@ -1823,7 +1966,7 @@ def main() -> None:
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
     ano = int(os.environ["AQUARIUS_RECONC_ANO"])
-    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,senado_proposicoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps").split(",")
+    partes = os.environ.get("AQUARIUS_RECONC_PARTES", "proposicoes,senado_proposicoes,tramitacoes,senado_tramitacoes,votacoes,votos,presencas,senado_votacoes,discursos,senado_discursos,autorias,senado_autorias,emendas,orgaos,senado_orgaos,liderancas,eventos,senado_eventos,identidade,despesas,ceaps").split(",")
     reparar = os.environ.get("AQUARIUS_RECONC_REPARAR") == "1"
     # Proposições faltantes vêm do próprio arquivo oficial (upsert idempotente pelo
     # portão) — reparo seguro o bastante para a rodada mensal agendada.
@@ -1853,6 +1996,10 @@ def main() -> None:
                     saida += proposicoes(raw, BancoSupabase(raw), ano, tmp, reparar_prop)
                 elif parte == "senado_proposicoes":
                     saida += senado_proposicoes(raw, BancoSupabase(raw), ano, reparar_prop)
+                elif parte == "tramitacoes":
+                    saida += tramitacoes_camara(raw, BancoSupabase(raw), ano, tmp, reparar_prop)
+                elif parte == "senado_tramitacoes":
+                    saida += tramitacoes_senado(raw, BancoSupabase(raw), ano, reparar_prop)
                 elif parte == "votacoes":
                     saida += votacoes(raw, BancoSupabase(raw), ano, tmp, reparar)
                 elif parte == "votos":
