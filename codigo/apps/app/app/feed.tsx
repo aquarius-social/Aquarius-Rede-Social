@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { View, Text, Pressable, ScrollView, ActivityIndicator, Linking, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { destaquesFeed, type FeedPost } from '../lib/dados';
+import { destaquesFeed, postsEditoriais, postsDePerfis, type FeedPost, type PostEditorial } from '../lib/dados';
 import { reais, frescor, URL_EMENDAS_CONSULTA } from '../lib/formato';
 import { raio, fonte, type Tema } from '../lib/tema';
 import { useTemaEstilos } from '../lib/theme';
@@ -15,9 +15,11 @@ export default function Feed() {
   const { cor, st } = useTemaEstilos(criarSt);
   const router = useRouter();
   const [posts, setPosts] = useState<FeedPost[] | null>(null);
+  const [editoriais, setEditoriais] = useState<PostEditorial[]>([]);
   const [aba, setAba] = useState<Aba>('voce');
 
   useEffect(() => { destaquesFeed().then(setPosts).catch(() => setPosts([])); }, []);
+  useEffect(() => { postsEditoriais().then(setEditoriais).catch(() => setEditoriais([])); }, []);
 
   return (
     <View style={{ flex: 1, backgroundColor: cor.surface }}>
@@ -38,14 +40,15 @@ export default function Feed() {
           <View style={st.nota}>
             <Icon name="info" size={14} color={cor.sky} />
             <Text style={st.notaTxt}>
-              Destaques factuais do dinheiro público (maiores emendas), direto da fonte oficial. Os posts
-              editoriais gerados pelo Prometeus entram quando o agente for ligado.
+              Votações nominais do plenário e destaques do dinheiro público (maiores emendas), direto da
+              fonte oficial. Todo post de votação é revisado por uma pessoa antes de entrar aqui.
             </Text>
           </View>
+          {editoriais.map((p) => <VotacaoCard key={p.id} post={p} router={router} />)}
           {posts.map((p) => <PostCard key={p.id} post={p} router={router} />)}
           <View style={st.fimRow}>
             <View style={st.pontoOk} />
-            <Text style={st.fimTxt}>Você está em dia · fonte: Portal da Transparência</Text>
+            <Text style={st.fimTxt}>Você está em dia · fontes: Câmara, Senado e Portal da Transparência</Text>
           </View>
         </ScrollView>
       )}
@@ -71,6 +74,11 @@ function Seguindo({ posts, router }: { posts: FeedPost[] | null; router: ReturnT
   const segParlamentares = new Set(porTipo('parlamentar').map((f) => f.ref_id));
   const segPartidos = new Set(porTipo('partido').map((f) => f.ref_id));
   const temFollows = segParlamentares.size + segPartidos.size > 0;
+  const [editoriais, setEditoriais] = useState<PostEditorial[] | null>(null);
+  const chave = [...segParlamentares].sort().join(',');
+  useEffect(() => {
+    postsDePerfis(chave ? chave.split(',') : []).then(setEditoriais).catch(() => setEditoriais([]));
+  }, [chave]);
 
   // Filtra os destaques de dinheiro por quem o usuário segue (autor ou partido).
   // Dado real — sem inventar; o feed editorial (Prometeus) entra por cima depois.
@@ -78,7 +86,7 @@ function Seguindo({ posts, router }: { posts: FeedPost[] | null; router: ReturnT
     (p) => (p.autorId && segParlamentares.has(p.autorId)) || (p.autorSigla && segPartidos.has(p.autorSigla)),
   );
 
-  if (posts === null) return <ActivityIndicator color={cor.blue} style={{ marginTop: 40 }} />;
+  if (posts === null || editoriais === null) return <ActivityIndicator color={cor.blue} style={{ marginTop: 40 }} />;
 
   if (!temFollows) {
     return (
@@ -96,14 +104,13 @@ function Seguindo({ posts, router }: { posts: FeedPost[] | null; router: ReturnT
     );
   }
 
-  if (!filtrados.length) {
+  if (!filtrados.length && !editoriais.length) {
     return (
       <View style={st.empty}>
         <View style={st.emptyIcon}><Icon name="heart" size={20} color={cor.sky} /></View>
         <Text style={st.emptyTit}>Nada novo por aqui ainda</Text>
         <Text style={st.emptyTxt}>
-          Nenhum destaque recente de quem você segue. Assim que houver, aparece aqui — e os posts do
-          Prometeus entram quando o agente for ligado.
+          Nenhuma votação ou destaque recente de quem você segue. Assim que houver, aparece aqui.
         </Text>
       </View>
     );
@@ -111,8 +118,55 @@ function Seguindo({ posts, router }: { posts: FeedPost[] | null; router: ReturnT
 
   return (
     <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 110 }}>
+      {editoriais.map((p) => <VotacaoCard key={p.id} post={p} router={router} />)}
       {filtrados.map((p) => <PostCard key={p.id} post={p} router={router} />)}
     </ScrollView>
+  );
+}
+
+function VotacaoCard({ post, router }: { post: PostEditorial; router: ReturnType<typeof useRouter> }) {
+  const { cor, st } = useTemaEstilos(criarSt);
+  const autor = post.autores[0];
+  const perguntar = () => router.push({
+    pathname: '/prometeus/chat',
+    params: { prompt: `Explique esta votação: ${post.titulo}.` },
+  });
+  return (
+    <View style={st.card}>
+      <View style={st.fonteRow}>
+        <View style={st.fonteBadge}>
+          <Text style={st.fonteBadgeTxt}>{post.casa === 'camara' ? 'Câmara dos Deputados' : post.casa === 'senado' ? 'Senado Federal' : 'Fonte oficial'}</Text>
+        </View>
+        <Text style={st.frescor}>{new Date(post.dataFato).toLocaleDateString('pt-BR')}</Text>
+      </View>
+
+      {autor ? (
+        <Pressable style={st.autor} onPress={() => router.push({ pathname: '/parlamentar/[id]', params: { id: autor.id } })}>
+          <Avatar nome={autor.nome} size={38} />
+          <View style={{ flex: 1 }}>
+            <Text style={st.autorNome}>{autor.nome}{post.autores.length > 1 ? ` e mais ${post.autores.length - 1}` : ''}</Text>
+            <View style={{ flexDirection: 'row', marginTop: 3 }}>
+              <PartyChip sigla={autor.sigla} uf={autor.uf} />
+            </View>
+          </View>
+          <Text style={st.autorRole}>Autoria</Text>
+        </Pressable>
+      ) : null}
+
+      <Text style={st.headline}>{post.titulo}</Text>
+      <Text style={st.body}>{post.corpo}</Text>
+
+      <View style={st.acoes}>
+        <Pressable style={st.acaoBtn} onPress={() => Linking.openURL(post.sourceUrl)}>
+          <Icon name="doc" size={14} color={cor.texto} />
+          <Text style={st.acaoTxt}>Ver na fonte</Text>
+        </Pressable>
+        <Pressable style={[st.acaoBtn, st.acaoPrometeus]} onPress={perguntar}>
+          <Icon name="spark" size={14} color={cor.white} />
+          <Text style={[st.acaoTxt, { color: cor.white }]}>Perguntar ao Prometeus</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
