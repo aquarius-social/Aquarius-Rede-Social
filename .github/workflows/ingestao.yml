@@ -134,6 +134,18 @@ jobs:
           AQUARIUS_PROP_ANO=$(date -u +%Y) python run_proposicao_detalhe.py
           AQUARIUS_PROP_ANO=$(date -u +%Y) python run_materia_detalhe_senado.py
 
+      # Tramitação nova de proposição JÁ no banco (qualquer ano): a fonte diz quem
+      # tramitou nos últimos dias e regrava só essas. Antes a tramitação era carga
+      # "uma vez só" — amostra 2026-12-16: 20% (Câmara) e 50% (Senado) defasadas.
+      - name: Tramitações recentes (Câmara + Senado)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          AQUARIUS_TRAM_DIAS: '3'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_KEY" ]; then exit 0; fi
+          python run_tramitacoes_recentes.py
+
       # Autoria das proposições do ano corrente (0041): Câmara = 1 arquivo;
       # Senado = só matérias novas (resumível).
       - name: Autoria de proposições (ano corrente)

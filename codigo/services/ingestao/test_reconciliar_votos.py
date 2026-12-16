@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 
 from run_reconciliar import (
+    tramitacoes_defasadas,
     renumeradas,
     campos_a_atualizar,
     situacao_da_linha,
@@ -393,3 +394,24 @@ class SituacaoProposicaoTest(unittest.TestCase):
                   {"id": "1", "siglaTipo": "MPV", "numero": "5", "ano": "2022"},
                   {"id": "9", "siglaTipo": "PL", "numero": "1", "ano": "2022"}]
         self.assertEqual([r["id"] for r in renumeradas(banco, linhas)], ["2190265"])
+
+
+class TramitacoesTest(unittest.TestCase):
+    def test_defasada_e_sem_nenhuma_acusam(self):
+        self.assertEqual(tramitacoes_defasadas({"1": 14, "2": 20, "3": 0}, {"1": 17, "2": 20, "3": 4}),
+                         ["1", "3"])
+
+    def test_fonte_sem_sequencia_ou_banco_a_frente_nao_acusam(self):
+        self.assertEqual(tramitacoes_defasadas({"1": 5, "2": 30}, {"1": 0, "2": 28, "9": 0}), [])
+
+    def test_materias_atualizadas_do_senado(self):
+        from run_tramitacoes_recentes import materias_atualizadas
+        corpo = {"ListaMateriasAtualizadas": {"Materias": {"Materia": [
+            {"IdentificacaoMateria": {"CodigoMateria": "13531", "IdentificacaoProcesso": "2561158"}},
+            {"IdentificacaoMateria": {"CodigoMateria": "9"}},
+            {"IdentificacaoMateria": {}}]}}}
+        self.assertEqual(materias_atualizadas(corpo), {"13531": "2561158", "9": None})
+        um = {"ListaMateriasAtualizadas": {"Materias": {"Materia":
+              {"IdentificacaoMateria": {"CodigoMateria": "1", "IdentificacaoProcesso": 2}}}}}
+        self.assertEqual(materias_atualizadas(um), {"1": "2"})
+        self.assertEqual(materias_atualizadas({}), {})
