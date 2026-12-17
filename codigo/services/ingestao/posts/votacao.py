@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-GERADOR = "modelo:votacao_v1"
+GERADOR = "modelo:votacao_v2"  # v2: "Ementa:" e turno no título
 
 CAMARA_API = "https://dadosabertos.camara.leg.br/api/v2"
 SENADO_API = "https://legis.senado.leg.br/dadosabertos"
@@ -40,6 +40,23 @@ _PROCEDIMENTO = re.compile(
 
 # Emenda avulsa ("Emenda nº 40 ao PLP…"); a emenda SUBSTITUTIVA é o texto todo.
 _EMENDA_AVULSA = re.compile(r"\bemendas?\s+n[ºo°]?\s*\d+(?!\d)(?!\s*\(substitutivo\))", re.IGNORECASE)
+
+_TURNO = re.compile(
+    r"\((\d)\s*[ºo°]\s*turno\)|\bem\s+(primeiro|segundo)\s+turno|\bturno\s+suplementar",
+    re.IGNORECASE)
+
+
+def turno(titulo: str | None) -> str | None:
+    """Turno da votação, quando o título oficial o declara. Nunca inferido."""
+    m = _TURNO.search(titulo or "")
+    if not m:
+        return None
+    if m.group(1):
+        return f"{m.group(1)}º turno"
+    if m.group(2):
+        return "1º turno" if m.group(2).lower() == "primeiro" else "2º turno"
+    return "turno suplementar"
+
 
 PAPEL_DO_VOTO = {"sim": "votou_a_favor", "nao": "votou_contra", "abstencao": "absteve_se"}
 
@@ -93,7 +110,8 @@ def montar_post(votacao: dict, proposicao: dict, votos: list[dict],
         contagem.append(_plural(p["obstrucao"], "obstrução", "obstruções"))
     linhas.append("Votos nominais registrados: " + ", ".join(contagem) + ".")
     if proposicao.get("ementa"):
-        linhas.append(f"Ementa da {ident}: {proposicao['ementa'].strip()}")
+        # "Ementa:" serve a qualquer tipo (o PL, a PEC) — sem errar o gênero.
+        linhas.append(f"Ementa: {proposicao['ementa'].strip()}")
 
     perfis: list[dict] = []
     vistos: set[tuple[str, str]] = set()
@@ -110,7 +128,8 @@ def montar_post(votacao: dict, proposicao: dict, votos: list[dict],
     return {
         "post": {
             "tipo": "votacao",
-            "titulo": f"Votação nominal {_NA_CASA[casa]} · {ident}",
+            "titulo": " · ".join(x for x in (f"Votação nominal {_NA_CASA[casa]}", ident,
+                                              turno(votacao.get("titulo"))) if x),
             "corpo": "\n\n".join(linhas),
             "origem_tipo": "votacao",
             "origem_id": votacao["id"],
