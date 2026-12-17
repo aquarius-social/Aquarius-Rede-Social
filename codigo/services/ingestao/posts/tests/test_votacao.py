@@ -4,7 +4,7 @@ que recusa (Metodologia §5.2)."""
 import unittest
 
 from posts.votacao import (
-    GERADOR, eh_votacao_de_merito, montar_post, placar, source_url)
+    GERADOR, eh_votacao_de_merito, montar_post, placar, source_url, turno)
 
 VOT = {"id": "v-1", "casa": "camara", "id_na_fonte": "2119881-454",
        "titulo": "Aprovada, em segundo turno, a Proposta de Emenda à Constituição nº 26, de 2026.",
@@ -31,6 +31,17 @@ class SelecaoTest(unittest.TestCase):
             self.assertFalse(eh_votacao_de_merito(t), t)
 
 
+class TurnoTest(unittest.TestCase):
+    def test_turno_declarado_no_titulo(self):
+        self.assertEqual(turno("Votação nominal da PEC nº 26, de 2026, nos termos do parecer (1º Turno)."), "1º turno")
+        self.assertEqual(turno("Aprovada, em segundo turno, a Proposta de Emenda à Constituição nº 26"), "2º turno")
+        self.assertEqual(turno("Votação nominal das Emendas, em turno suplementar"), "turno suplementar")
+
+    def test_sem_turno_no_titulo_nao_inventa(self):
+        self.assertIsNone(turno("Votação nominal do Projeto de Lei nº 6.155, de 2026"))
+        self.assertIsNone(turno(None))
+
+
 class PlacarTest(unittest.TestCase):
     def test_conta_posicoes_e_ignora_ausencia(self):
         self.assertEqual(placar(["sim", "sim", "nao", "ausente", "obstrucao"]),
@@ -44,9 +55,10 @@ class MontarPostTest(unittest.TestCase):
         self.assertIsNone(out["confianca_ia"])          # modelo de texto: confiança nula
         self.assertEqual(out["status"], "revisao")
         self.assertEqual(out["gerador"], GERADOR)
-        self.assertEqual(out["titulo"], "Votação nominal na Câmara · PEC 26/2026")
+        self.assertEqual(out["titulo"], "Votação nominal na Câmara · PEC 26/2026 · 2º turno")
         self.assertIn("1 voto sim, 0 votos não", out["corpo"])
-        self.assertIn("Ementa da PEC 26/2026", out["corpo"])
+        self.assertIn("Ementa: Altera o art. 1º", out["corpo"])
+        self.assertNotIn("Ementa da", out["corpo"])
 
     def test_sem_proposicao_recusa(self):
         with self.assertRaises(ValueError):
