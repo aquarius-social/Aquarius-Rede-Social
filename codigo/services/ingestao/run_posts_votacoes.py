@@ -11,7 +11,12 @@ O post NÃO é publicado aqui: confiança nula → fila da Revisão editorial no
 Idempotente: um post por votação (unique origem_tipo, origem_id); votação que já
 tem post é pulada, então o texto revisado nunca é sobrescrito.
 
-Env: AQUARIUS_POSTS_DIAS (padrão 7). Backfill: valor maior, uma vez.
+Env: AQUARIUS_POSTS_DIAS (padrão 7, de 1 a 90). Backfill: workflow
+`backfill-posts.yml` com janela maior.
+
+A consulta do órgão na Câmara usa timeout curto (20 s): votação que falha por
+lentidão da API não vira post agora, mas é tentada de novo na próxima rodada
+enquanto estiver na janela — melhor que travar a rodada ~12 min por votação.
 """
 
 from __future__ import annotations
@@ -40,6 +45,17 @@ def orgao_camara(http, politica, id_fonte: str) -> str | None:
     return (corpo.get("dados") or {}).get("siglaOrgao")
 
 
+DIAS_MAX = 90
+
+
+def janela_dias(valor: str | None) -> int:
+    """Lê AQUARIUS_POSTS_DIAS; recusa o que não for inteiro entre 1 e DIAS_MAX."""
+    dias = int((valor or "7").strip())
+    if not 1 <= dias <= DIAS_MAX:
+        raise ValueError(f"AQUARIUS_POSTS_DIAS fora de 1..{DIAS_MAX}: {dias}")
+    return dias
+
+
 def main() -> None:
     carregar_env()
     from supabase import create_client
@@ -47,8 +63,8 @@ def main() -> None:
     from pipeline.http import ClienteHttpUrllib
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
-    http, pol = ClienteHttpUrllib(timeout=60), PoliticaRetry()
-    dias = int(os.environ.get("AQUARIUS_POSTS_DIAS", "7"))
+    http, pol = ClienteHttpUrllib(timeout=20), PoliticaRetry()
+    dias = janela_dias(os.environ.get("AQUARIUS_POSTS_DIAS"))
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
 
     votacoes = _todas(lambda: raw.table("votacao")
