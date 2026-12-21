@@ -994,6 +994,8 @@ def salvar_votacoes(
             # secreta é not null default false; None (não declarada) = não secreta.
             "secreta": bool(v.get("secreta")),
             "nominal": v.get("nominal"),
+            # Órgão da votação (0065). Câmara: siglaOrgao; Senado: None.
+            "orgao_sigla": v.get("orgao_sigla"),
             "source": source,
             "source_url": source_url,
         }], conflito="casa,id_na_fonte")

@@ -856,6 +856,16 @@ class TestVotacoes(unittest.TestCase):
         salvar_votacoes(banco, [self._votacao(afetada="000000")])
         self.assertIsNone(banco.tabelas["votacao"][0]["proposicao_id"])
 
+    def test_persiste_orgao_da_votacao(self):
+        banco = FakeBanco()
+        salvar_votacoes(banco, [{**self._votacao(), "orgao_sigla": "PLEN"}])
+        self.assertEqual(banco.tabelas["votacao"][0]["orgao_sigla"], "PLEN")
+
+    def test_orgao_ausente_persiste_nulo(self):
+        banco = FakeBanco()
+        salvar_votacoes(banco, [self._votacao()])
+        self.assertIsNone(banco.tabelas["votacao"][0]["orgao_sigla"])
+
     def test_placar_nao_extraido_vira_none_nunca_zero(self):
         banco = FakeBanco()
         # descrição narrativa: sem placar
