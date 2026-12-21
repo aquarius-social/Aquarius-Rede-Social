@@ -7,7 +7,7 @@ import {
 } from '../../lib/dados';
 import { raio, fonte, type Tema } from '../../lib/tema';
 import { useTemaEstilos } from '../../lib/theme';
-import { Avatar, Monogram, PartyChip, SituacaoBadge, Icon } from '../../components/base';
+import { Avatar, Monogram, GrupoAvatar, PartyChip, SituacaoBadge, Icon } from '../../components/base';
 import { PARTIDO_COR } from '../../lib/mock';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -137,7 +137,7 @@ function ListaComissoes() {
           renderItem={({ item }) => (
             <Link href={{ pathname: '/comissao/[id]', params: { id: item.id } }} asChild>
               <Pressable style={st.linha}>
-                <Monogram sigla={item.sigla ?? item.nome.slice(0, 2)} size={44} color={cor.navy} />
+                <GrupoAvatar tipo="comissao" sigla={item.sigla} size={44} />
                 <View style={{ flex: 1 }}>
                   {item.sigla ? <Text style={st.nome}>{item.sigla}</Text> : null}
                   <Text style={item.sigla ? st.sub : st.nome} numberOfLines={2}>{item.nome}</Text>
@@ -176,7 +176,7 @@ function ListaFrentes() {
           renderItem={({ item }) => (
             <Link href={{ pathname: '/frente/[id]', params: { id: item.id } }} asChild>
               <Pressable style={st.linha}>
-                <View style={st.frenteIcon}><Icon name="star" size={20} color={cor.white} /></View>
+                <GrupoAvatar tipo="frente" size={44} />
                 <Text style={[st.nome, { flex: 1 }]} numberOfLines={2}>{item.nome}</Text>
                 <Icon name="chevR" size={16} color={cor.mutedSoft} />
               </Pressable>
@@ -238,5 +238,4 @@ const criarSt = (cor: Tema) => StyleSheet.create({
   nome: { fontSize: 15, fontFamily: fonte.b, color: cor.texto },
   sub: { fontSize: 12.5, color: cor.muted, marginTop: 3 },
   vazio: { color: cor.muted, marginTop: 32, textAlign: 'center' },
-  frenteIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: cor.skySoft, alignItems: 'center', justifyContent: 'center' },
 });

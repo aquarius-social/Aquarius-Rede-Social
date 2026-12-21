@@ -159,14 +159,28 @@ export async function listarComissoes(): Promise<Comissao[]> {
   return (data ?? []) as Comissao[];
 }
 
+/** O PostgREST devolve no máximo 1.000 linhas por requisição, ignorando um
+ * `.limit()` maior: listas completas precisam paginar. (As frentes apareciam
+ * como 1.000 de 1.443, e os parlamentares como 600 de 627 — faltavam os
+ * nomes do fim do alfabeto.) */
+const PAGINA = 1000;
+async function _todas<T>(consulta: (de: number, ate: number) => PromiseLike<{ data: any[] | null; error: any }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await consulta(de, de + PAGINA - 1);
+    if (error) throw error;
+    out.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGINA) return out;
+  }
+}
+
 export async function listarFrentes(): Promise<Frente[]> {
-  const { data, error } = await supabase
+  return _todas<Frente>((de, ate) => supabase
     .from('frente_publica')
     .select('*')
     .order('nome', { ascending: true })
-    .limit(2000);
-  if (error) throw error;
-  return (data ?? []) as Frente[];
+    .order('id', { ascending: true })
+    .range(de, ate));
 }
 
 export async function obterComissao(id: string): Promise<Comissao | null> {
@@ -199,15 +213,15 @@ export async function listarPartidos(): Promise<Partido[]> {
 }
 
 export async function listarParlamentares(busca?: string): Promise<Parlamentar[]> {
-  let q = supabase
-    .from('parlamentar_publico')
-    .select('*')
-    .order('nome', { ascending: true })
-    .limit(600);
-  if (busca && busca.trim()) q = q.ilike('nome', `%${busca.trim()}%`);
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as Parlamentar[];
+  return _todas<Parlamentar>((de, ate) => {
+    let q = supabase
+      .from('parlamentar_publico')
+      .select('*')
+      .order('nome', { ascending: true })
+      .order('id', { ascending: true });
+    if (busca && busca.trim()) q = q.ilike('nome', `%${busca.trim()}%`);
+    return q.range(de, ate);
+  });
 }
 
 export async function obterParlamentar(id: string): Promise<Parlamentar | null> {

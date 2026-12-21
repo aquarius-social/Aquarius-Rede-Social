@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { raio, fonte, type Tema } from '../lib/tema';
 import { useTemaEstilos } from '../lib/theme';
 import { useFollows, type Follow } from '../lib/follows';
-import { Icon, Card, SectionHeader, Divider, Monogram, Avatar, PartyChip, BottomNav } from '../components/base';
+import { Icon, Card, SectionHeader, Divider, Monogram, GrupoAvatar, Avatar, PartyChip, BottomNav } from '../components/base';
 import { AqHeader } from '../components/header';
 import { PARTIDO_COR } from '../lib/mock';
 import { TEMAS, PARTIDOS } from '../lib/catalogos';
@@ -94,7 +94,7 @@ export default function Interesses() {
               <View key={'fr' + f.ref_id}>
                 <LinhaFollow
                   st={st} cor={cor}
-                  leading={<View style={st.frenteIcon}><Icon name="star" size={18} color={cor.white} /></View>}
+                  leading={<GrupoAvatar tipo="frente" size={40} />}
                   nome={f.rotulo ?? 'Frente'}
                   onOpen={() => router.push({ pathname: '/frente/[id]', params: { id: f.ref_id } })}
                   onRemove={() => deixarDeSeguir('frente', f.ref_id)}
@@ -181,7 +181,6 @@ const criarSt = (cor: Tema) => StyleSheet.create({
   linha: { flexDirection: 'row', alignItems: 'center' },
   linhaMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, paddingLeft: 12 },
   linhaNome: { fontFamily: fonte.b, fontSize: 14, color: cor.texto },
-  frenteIcon: { width: 40, height: 40, borderRadius: 9999, backgroundColor: cor.skySoft, alignItems: 'center', justifyContent: 'center' },
   remover: { paddingHorizontal: 14, paddingVertical: 12 },
   vazio: { marginTop: 4, fontFamily: fonte.r, fontSize: 12.5, color: cor.mutedSoft, lineHeight: 18 },
   vazioMini: { fontFamily: fonte.r, fontSize: 12, color: cor.mutedSoft },
