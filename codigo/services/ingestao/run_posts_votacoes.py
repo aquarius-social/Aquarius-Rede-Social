@@ -3,7 +3,9 @@
 Roda depois da ingestão. Para cada votação dos últimos N dias (por `data_hora`)
 que tem votos nominais e ainda não tem post:
   1. título é de mérito (`posts.votacao.eh_votacao_de_merito`);
-  2. Câmara: órgão da votação na API é o Plenário (`siglaOrgao == 'PLEN'`);
+  2. Câmara: órgão gravado na ingestão é o Plenário (`orgao_sigla == 'PLEN'`,
+     migration 0065). Órgão nulo = ainda não reprocessado: pula sem consultar
+     a API (tentada de novo na próxima rodada, quando a ingestão já o gravou);
   3. monta o post por modelo de texto e grava com status 'revisao'.
 O post NÃO é publicado aqui: confiança nula → fila da Revisão editorial no admin
 (o banco recusa publicar sem aprovação — trigger da migration 0064).
@@ -14,9 +16,8 @@ tem post é pulada, então o texto revisado nunca é sobrescrito.
 Env: AQUARIUS_POSTS_DIAS (padrão 7, de 1 a 90). Backfill: workflow
 `backfill-posts.yml` com janela maior.
 
-A consulta do órgão na Câmara usa timeout curto (20 s): votação que falha por
-lentidão da API não vira post agora, mas é tentada de novo na próxima rodada
-enquanto estiver na janela — melhor que travar a rodada ~12 min por votação.
+Não consulta nenhuma API: tudo vem do banco. Antes da 0065 o órgão vinha de
+GET /votacoes/{id}, que deu timeout em 7/7 tentativas a partir do runner.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import traceback
 from datetime import datetime, timedelta, timezone
 
 from env_local import carregar_env
-from posts.votacao import CAMARA_API, eh_votacao_de_merito, montar_post
+from posts.votacao import eh_votacao_de_merito, montar_post
 
 
 def _todas(fabrica, tam: int = 1000) -> list[dict]:
@@ -39,10 +40,9 @@ def _todas(fabrica, tam: int = 1000) -> list[dict]:
             return out
 
 
-def orgao_camara(http, politica, id_fonte: str) -> str | None:
-    from pipeline.coletor import obter_com_retry
-    corpo = obter_com_retry(http, f"{CAMARA_API}/votacoes/{id_fonte}", politica=politica) or {}
-    return (corpo.get("dados") or {}).get("siglaOrgao")
+def orgao_da_camara(votacao: dict) -> str | None:
+    """Órgão gravado pela ingestão (0065). Nulo = não informado: não se infere."""
+    return (votacao.get("orgao_sigla") or "").strip() or None
 
 
 DIAS_MAX = 90
@@ -59,21 +59,19 @@ def janela_dias(valor: str | None) -> int:
 def main() -> None:
     carregar_env()
     from supabase import create_client
-    from pipeline.coletor import PoliticaRetry
-    from pipeline.http import ClienteHttpUrllib
 
     raw = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
-    http, pol = ClienteHttpUrllib(timeout=20), PoliticaRetry()
     dias = janela_dias(os.environ.get("AQUARIUS_POSTS_DIAS"))
     desde = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
 
     votacoes = _todas(lambda: raw.table("votacao")
-                      .select("id,casa,id_na_fonte,proposicao_id,titulo,resultado,data_hora,synced_at")
+                      .select("id,casa,id_na_fonte,orgao_sigla,proposicao_id,titulo,resultado,"
+                              "data_hora,synced_at")
                       .gte("data_hora", desde).order("data_hora"))
     ja = {p["origem_id"] for p in _todas(lambda: raw.table("post").select("origem_id")
                                          .eq("origem_tipo", "votacao").gte("data_fato", desde))}
     cont = {"votacoes": len(votacoes), "ja_tinham": 0, "sem_merito": 0, "sem_votos": 0,
-            "comissao": 0, "sem_proposicao": 0, "gerados": 0, "falhas": 0}
+            "comissao": 0, "sem_orgao": 0, "sem_proposicao": 0, "gerados": 0, "falhas": 0}
 
     for v in votacoes:
         if v["id"] in ja:
@@ -88,9 +86,14 @@ def main() -> None:
             if not votos:
                 cont["sem_votos"] += 1
                 continue
-            if v["casa"] == "camara" and orgao_camara(http, pol, v["id_na_fonte"]) != "PLEN":
-                cont["comissao"] += 1
-                continue
+            if v["casa"] == "camara":
+                orgao = orgao_da_camara(v)
+                if orgao is None:
+                    cont["sem_orgao"] += 1
+                    continue
+                if orgao != "PLEN":
+                    cont["comissao"] += 1
+                    continue
             if not v.get("proposicao_id"):
                 cont["sem_proposicao"] += 1
                 continue

@@ -1,6 +1,6 @@
 import unittest
 
-from run_posts_votacoes import DIAS_MAX, janela_dias
+from run_posts_votacoes import DIAS_MAX, janela_dias, orgao_da_camara
 
 
 class JanelaDiasTest(unittest.TestCase):
@@ -22,6 +22,17 @@ class JanelaDiasTest(unittest.TestCase):
         for v in ("14 dias", "7.5", "abc; rm -rf /"):
             with self.subTest(v=v), self.assertRaises(ValueError):
                 janela_dias(v)
+
+
+class OrgaoDaCamaraTest(unittest.TestCase):
+    def test_plenario_e_comissao_vem_do_banco(self):
+        self.assertEqual(orgao_da_camara({"orgao_sigla": "PLEN"}), "PLEN")
+        self.assertEqual(orgao_da_camara({"orgao_sigla": "CCJC"}), "CCJC")
+
+    def test_nulo_ou_vazio_nao_e_inferido(self):
+        for v in ({}, {"orgao_sigla": None}, {"orgao_sigla": "  "}):
+            with self.subTest(v=v):
+                self.assertIsNone(orgao_da_camara(v))
 
 
 if __name__ == "__main__":

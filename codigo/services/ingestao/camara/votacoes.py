@@ -369,6 +369,11 @@ def _transformar_votacao_bruta(payload: dict) -> dict:
         "titulo": (payload.get("descricao") or "").strip() or None,
         "data_hora": data_hora_do_fato(payload.get("data"), payload.get("dataHoraRegistro")),
         "resultado": _resultado(payload),
+        # Órgão onde a votação ocorreu ("PLEN" = Plenário; comissões: "CCJC"…).
+        # Vem na lista e no detalhe. Gravado (0065) para o feed não depender de
+        # consultar /votacoes/{id} na hora de gerar post — a API da Câmara deu
+        # timeout em 7/7 dessas consultas a partir do runner (dez/2026).
+        "orgao_sigla": (payload.get("siglaOrgao") or "").strip() or None,
         # Placar: a API NÃO o devolve estruturado — vive no texto da `descricao`,
         # em formatos distintos entre plenário e comissão (Metodologia §10). É
         # extraído por parsing; descrição sem número → placar None (não extraído),

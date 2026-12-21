@@ -108,6 +108,17 @@ class TestTransformacaoVotacao(unittest.TestCase):
         self.assertEqual(p["proposicao_id_fonte"], "PL-1001")
         self.assertIsNone(p["secreta"])  # não declarada explicitamente
 
+    def test_orgao_vem_de_sigla_orgao(self):
+        p = transformar_votacao({**_votacao_fonte(), "siglaOrgao": "PLEN"})
+        self.assertEqual(p["orgao_sigla"], "PLEN")
+        p = transformar_votacao({**_votacao_fonte(), "siglaOrgao": " CCJC "})
+        self.assertEqual(p["orgao_sigla"], "CCJC")
+
+    def test_orgao_ausente_fica_nulo_nunca_inferido(self):
+        self.assertIsNone(transformar_votacao(_votacao_fonte())["orgao_sigla"])
+        p = transformar_votacao({**_votacao_fonte(), "siglaOrgao": ""})
+        self.assertIsNone(p["orgao_sigla"])
+
     def test_declaracao_de_secreta_por_descricao(self):
         p = transformar_votacao(_votacao_fonte(secreta=True))
         self.assertTrue(p["secreta"])
