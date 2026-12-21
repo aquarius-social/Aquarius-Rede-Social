@@ -80,7 +80,7 @@ export default function PartidoScreen() {
           <Cover height={88} base={corPt} />
           <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -30 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-              <View style={st.monoRing}><Monogram sigla={pt.sigla_atual} size={72} color={corPt} /></View>
+              <View style={st.monoRing}><Monogram sigla={pt.sigla_atual} logo={pt.foto_url} size={72} color={corPt} /></View>
               <View style={{ flex: 1, paddingBottom: 6 }}>
                 {pt.numero_urna ? <Tag tone="navy">{`Nº${pt.numero_urna}`}</Tag> : null}
               </View>
@@ -163,7 +163,7 @@ function TabMembros({ membros, camara, senado, ufs, pres }: { membros: Parlament
           <View key={m.id}>
             <Link href={{ pathname: '/parlamentar/[id]', params: { id: m.id } }} asChild>
               <Pressable style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11 }}>
-                <Avatar nome={m.nome} size={40} />
+                <Avatar nome={m.nome} foto={m.foto_url} size={40} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={{ fontSize: 13.5, fontFamily: fonte.b, color: cor.texto }}>{m.nome}</Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
@@ -232,7 +232,7 @@ function CardLiderancas({ sigla }: { sigla: string }) {
       {d.linhas.map((l, i) => {
         const linha = (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11 }}>
-            <Avatar nome={l.nome} size={36} />
+            <Avatar nome={l.nome} foto={l.foto} size={36} />
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={{ fontSize: 13.5, fontFamily: fonte.b, color: cor.texto }}>{l.nome}</Text>
               <Text style={{ fontSize: 11, color: cor.muted }}>{l.tipo} · {CASA_LID[l.casa] ?? l.casa}</Text>

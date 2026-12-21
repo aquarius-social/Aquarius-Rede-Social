@@ -271,7 +271,7 @@ export async function agendaParlamentar(id: string, limite = 40): Promise<{ prox
 }
 
 export interface Lideranca {
-  parlamentarId: string | null; nome: string; tipo: string; unidade: string | null; casa: string;
+  parlamentarId: string | null; nome: string; foto: string | null; tipo: string; unidade: string | null; casa: string;
   ordemVice: number | null; dataDesignacao: string | null;
 }
 
@@ -283,8 +283,15 @@ export async function liderancasPartido(sigla: string): Promise<{ linhas: Lidera
   if (error) throw error;
   const rows = (data ?? []) as any[];
   const frescor = rows.reduce<string | null>((f, r) => (r.synced_at && (!f || r.synced_at > f) ? r.synced_at : f), null);
+  const ids = [...new Set(rows.map((r) => r.parlamentar_id).filter(Boolean))] as string[];
+  const fotos = new Map<string, string | null>();
+  if (ids.length) {
+    const { data: ps } = await supabase.from('parlamentar_publico').select('id, foto_url').in('id', ids);
+    for (const p of (ps ?? []) as any[]) fotos.set(p.id, p.foto_url ?? null);
+  }
   const linhas = rows.map((r) => ({
-    parlamentarId: r.parlamentar_id, nome: r.nome_parlamentar, tipo: r.tipo, unidade: r.unidade, casa: r.casa,
+    parlamentarId: r.parlamentar_id, nome: r.nome_parlamentar, foto: fotos.get(r.parlamentar_id) ?? null,
+    tipo: r.tipo, unidade: r.unidade, casa: r.casa,
     ordemVice: r.ordem_vice, dataDesignacao: r.data_designacao,
   }));
   // Casa (CD, SF, CN), depois líder antes de vice, depois ordem do vice.

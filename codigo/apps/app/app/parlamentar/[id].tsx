@@ -74,7 +74,7 @@ export default function PerfilParlamentar() {
           <Cover height={88} />
           <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -30 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-              <View style={st.avatarRing}><Avatar nome={p.nome} size={72} /></View>
+              <View style={st.avatarRing}><Avatar nome={p.nome} foto={p.foto_url} size={72} /></View>
               <View style={{ flex: 1, paddingBottom: 6 }}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {p.partido_sigla_atual ? (
