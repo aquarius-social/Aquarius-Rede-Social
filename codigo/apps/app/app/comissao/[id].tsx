@@ -5,7 +5,7 @@ import { obterComissao, type Comissao } from '../../lib/dados';
 import { frescor } from '../../lib/formato';
 import { raio, fonte, type Tema } from '../../lib/tema';
 import { useTemaEstilos } from '../../lib/theme';
-import { Cover, Monogram, Tag, Card, SectionHeader, Divider, Icon, FollowButton } from '../../components/base';
+import { Cover, GrupoAvatar, Tag, Card, SectionHeader, Divider, Icon, FollowButton } from '../../components/base';
 
 // Seções do protótipo (mesa/membros/agenda/votações) que dependem de dados ainda
 // NÃO ingeridos (⛔Pro/⛔fonte). Mostradas rotuladas, sem inventar conteúdo.
@@ -43,7 +43,7 @@ export default function ComissaoScreen() {
           <Cover height={88} />
           <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -30 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-              <View style={st.monoRing}><Monogram sigla={c.sigla ?? c.nome.slice(0, 2)} size={72} color={cor.navy} /></View>
+              <View style={st.monoRing}><GrupoAvatar tipo="comissao" sigla={c.sigla} size={72} /></View>
               <View style={{ flex: 1, paddingBottom: 6, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 <Tag tone="navy">Comissão</Tag>
                 {c.sigla ? <Tag tone="muted">{c.sigla}</Tag> : null}
@@ -83,7 +83,7 @@ export default function ComissaoScreen() {
 const criarSt = (cor: Tema) => StyleSheet.create({
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: cor.surface, padding: 24 },
   erro: { color: cor.muted, textAlign: 'center' },
-  monoRing: { borderRadius: 9999, borderWidth: 3, borderColor: cor.cartao, backgroundColor: cor.cartao },
+  monoRing: { borderRadius: 72 * 0.28 + 3, borderWidth: 3, borderColor: cor.cartao, backgroundColor: cor.cartao },
   nome: { marginTop: 12, fontSize: 20, fontFamily: fonte.xb, color: cor.texto, letterSpacing: -0.3, lineHeight: 26 },
   fonte: { marginTop: 8, fontSize: 11.5, color: cor.mutedSoft },
   pendLinha: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },

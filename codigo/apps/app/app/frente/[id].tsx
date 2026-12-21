@@ -5,7 +5,7 @@ import { obterFrente, type Frente } from '../../lib/dados';
 import { frescor } from '../../lib/formato';
 import { raio, fonte, type Tema } from '../../lib/tema';
 import { useTemaEstilos } from '../../lib/theme';
-import { Cover, Tag, Card, SectionHeader, Divider, Icon, FollowButton } from '../../components/base';
+import { Cover, GrupoAvatar, Tag, Card, SectionHeader, Divider, Icon, FollowButton } from '../../components/base';
 
 // Composição e atividade da frente dependem de dados ainda NÃO ingeridos.
 const PENDENTES = [
@@ -40,7 +40,7 @@ export default function FrenteScreen() {
           <Cover height={88} base={cor.sky} />
           <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -30 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 14 }}>
-              <View style={st.iconRing}><View style={st.icon}><Icon name="star" size={30} color={cor.white} /></View></View>
+              <View style={st.iconRing}><GrupoAvatar tipo="frente" size={66} /></View>
               <View style={{ flex: 1, paddingBottom: 6 }}>
                 <Tag tone="sky">Frente parlamentar</Tag>
               </View>
@@ -79,8 +79,7 @@ export default function FrenteScreen() {
 const criarSt = (cor: Tema) => StyleSheet.create({
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: cor.surface, padding: 24 },
   erro: { color: cor.muted, textAlign: 'center' },
-  iconRing: { borderRadius: 9999, borderWidth: 3, borderColor: cor.white, backgroundColor: cor.white },
-  icon: { width: 66, height: 66, borderRadius: 33, backgroundColor: cor.skySoft, alignItems: 'center', justifyContent: 'center' },
+  iconRing: { borderRadius: 66 * 0.28 + 3, borderWidth: 3, borderColor: cor.cartao, backgroundColor: cor.cartao },
   nome: { marginTop: 12, fontSize: 19, fontFamily: fonte.xb, color: cor.texto, letterSpacing: -0.3, lineHeight: 25 },
   fonte: { marginTop: 8, fontSize: 11.5, color: cor.mutedSoft },
   pendLinha: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },

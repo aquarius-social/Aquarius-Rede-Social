@@ -172,6 +172,45 @@ export function Monogram({ sigla, size = 72, color, logo }: {
   );
 }
 
+/* ── Avatar de GRUPO (comissão, frente, bancada, bloco) ───────────────────
+ * Grupos não têm foto nem logo oficial em nenhuma das Casas — então nada de
+ * imagem inventada. Forma QUADRADA arredondada (pessoas são círculos), cor e
+ * ícone por tipo, e a sigla oficial quando existe (encolhe para caber: nunca
+ * é cortada para uma letra só). */
+export type TipoGrupo = 'comissao' | 'frente' | 'bancada' | 'bloco';
+
+const GRUPO_ICONE: Record<TipoGrupo, IconName> = {
+  comissao: 'building', frente: 'users', bancada: 'flag', bloco: 'users',
+};
+
+export function tamanhoSigla(sigla: string, size: number): number {
+  return size * Math.min(0.36, 1.25 / Math.max(sigla.length, 2));
+}
+
+export function GrupoAvatar({ tipo, sigla, size = 44 }: {
+  tipo: TipoGrupo; sigla?: string | null; size?: number;
+}) {
+  const cor = useTema();
+  const base = { comissao: cor.navy, frente: cor.sky, bancada: cor.gold, bloco: cor.blue }[tipo];
+  const txt = (sigla ?? '').trim();
+  return (
+    <LinearGradient
+      colors={[base, shade(base, -0.2)]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={{ width: size, height: size, borderRadius: size * 0.28, alignItems: 'center', justifyContent: 'center' }}
+    >
+      {txt ? (
+        <Text numberOfLines={1} style={{
+          color: cor.white, fontFamily: fonte.xb, fontSize: tamanhoSigla(txt, size), letterSpacing: -0.3,
+        }}>{txt}</Text>
+      ) : (
+        <Icon name={GRUPO_ICONE[tipo]} size={size * 0.46} color={cor.white} />
+      )}
+    </LinearGradient>
+  );
+}
+
 /* ── Banner cover com onda Sky (cor base opcional p/ partido) ──────────── */
 export function Cover({ height = 88, base }: { height?: number; base?: string }) {
   const cor = useTema();
