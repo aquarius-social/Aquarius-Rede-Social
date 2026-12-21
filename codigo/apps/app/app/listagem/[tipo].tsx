@@ -95,7 +95,7 @@ function ListaParlamentares() {
           renderItem={({ item }) => (
             <Link href={{ pathname: '/parlamentar/[id]', params: { id: item.id } }} asChild>
               <Pressable style={st.linha}>
-                <Avatar nome={item.nome} size={44} />
+                <Avatar nome={item.nome} foto={item.foto_url} size={44} />
                 <View style={{ flex: 1, gap: 5 }}>
                   <Text style={st.nome}>{item.nome}</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -211,7 +211,7 @@ function ListaPartidos() {
           renderItem={({ item }) => (
             <Link href={{ pathname: '/partido/[sigla]', params: { sigla: item.sigla_atual } }} asChild>
               <Pressable style={st.linha}>
-                <Monogram sigla={item.sigla_atual} size={44} color={PARTIDO_COR[item.sigla_atual] ?? cor.navy} />
+                <Monogram sigla={item.sigla_atual} logo={item.foto_url} size={44} color={PARTIDO_COR[item.sigla_atual] ?? cor.navy} />
                 <View style={{ flex: 1 }}>
                   <Text style={st.nome}>{item.sigla_atual}</Text>
                   <Text style={st.sub} numberOfLines={1}>{item.nome_atual}{item.numero_urna ? ` · nº ${item.numero_urna}` : ''}</Text>

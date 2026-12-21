@@ -142,7 +142,7 @@ function VotacaoCard({ post, router }: { post: PostEditorial; router: ReturnType
 
       {autor ? (
         <Pressable style={st.autor} onPress={() => router.push({ pathname: '/parlamentar/[id]', params: { id: autor.id } })}>
-          <Avatar nome={autor.nome} size={38} />
+          <Avatar nome={autor.nome} foto={autor.foto} size={38} />
           <View style={{ flex: 1 }}>
             <Text style={st.autorNome}>{autor.nome}{post.autores.length > 1 ? ` e mais ${post.autores.length - 1}` : ''}</Text>
             <View style={{ flexDirection: 'row', marginTop: 3 }}>
@@ -187,7 +187,7 @@ function PostCard({ post, router }: { post: FeedPost; router: ReturnType<typeof 
       {/* Autor */}
       {post.autorId ? (
         <Pressable style={st.autor} onPress={() => router.push({ pathname: '/parlamentar/[id]', params: { id: post.autorId! } })}>
-          <Avatar nome={post.autorNome} size={38} />
+          <Avatar nome={post.autorNome} foto={post.autorFoto} size={38} />
           <View style={{ flex: 1 }}>
             <Text style={st.autorNome}>{post.autorNome}</Text>
             <View style={{ flexDirection: 'row', marginTop: 3 }}>

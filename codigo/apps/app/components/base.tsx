@@ -7,8 +7,8 @@
  * `backgroundColor: cor.white → cor.cartao`; `navy`/`white` seguem nos
  * preenchimentos coloridos (botões, badges, texto sobre fill). Ver lib/tema.ts.
  */
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, type ViewStyle } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, Pressable, StyleSheet, Image, type ViewStyle } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Circle, Polygon, Line, Rect, G, Text as SvgText, Defs, LinearGradient as SvgGrad, Stop } from 'react-native-svg';
@@ -89,17 +89,31 @@ export function Logo({ height = 22, dark = false, mark = true, wordmark = true }
   );
 }
 
-/* ── Avatar — gradiente determinístico navy/sky + iniciais ─────────────── */
-export function Avatar({ nome, size = 40, ring = false }: { nome: string; size?: number; ring?: boolean }) {
+/* ── Imagem oficial (foto de parlamentar, logo de partido) ──────────────
+ * As fontes oficiais ainda servem parte das URLs em http:// (fotos do Senado);
+ * em página https o navegador bloqueia. Os mesmos arquivos respondem em https. */
+export function urlOficial(url: string | null | undefined): string | null {
+  const u = (url ?? '').trim();
+  if (!u) return null;
+  return u.replace(/^http:\/\/(www\.)?(senado|camara)\.leg\.br\//i, 'https://www.$2.leg.br/');
+}
+
+/* ── Avatar — foto oficial; sem foto (ou se ela falhar), gradiente + iniciais ── */
+export function Avatar({ nome, size = 40, ring = false, foto }: {
+  nome: string; size?: number; ring?: boolean; foto?: string | null;
+}) {
   const cor = useTema();
   const [a, b] = gradienteAvatar(nome);
+  const uri = urlOficial(foto);
+  const [falhou, setFalhou] = useState<string | null>(null);
+  const mostrarFoto = !!uri && falhou !== uri;
   return (
     <LinearGradient
       colors={[a, b]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={{
-        width: size, height: size, borderRadius: size / 2,
+        width: size, height: size, borderRadius: size / 2, overflow: 'hidden',
         alignItems: 'center', justifyContent: 'center',
         ...(ring ? { borderWidth: 3.5, borderColor: cor.sky } : null),
       }}
@@ -107,15 +121,45 @@ export function Avatar({ nome, size = 40, ring = false }: { nome: string; size?:
       <Text style={{ color: cor.white, fontFamily: fonte.b, fontSize: size * 0.36, letterSpacing: 0.4 }}>
         {iniciais(nome)}
       </Text>
+      {mostrarFoto ? (
+        <Image
+          source={{ uri: uri! }}
+          accessibilityLabel={`Foto oficial de ${nome}`}
+          onError={() => setFalhou(uri)}
+          resizeMode="cover"
+          style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+        />
+      ) : null}
     </LinearGradient>
   );
 }
 
-/* ── Monograma de partido/órgão (círculo colorido com sigla) ───────────── */
-export function Monogram({ sigla, size = 72, color }: { sigla: string; size?: number; color?: string }) {
+/* ── Monograma de partido/órgão (círculo colorido com sigla; logo oficial se houver) ── */
+export function Monogram({ sigla, size = 72, color, logo }: {
+  sigla: string; size?: number; color?: string; logo?: string | null;
+}) {
   const cor = useTema();
   const base = color ?? cor.navy;
   const txt = sigla.length > 4 ? sigla.slice(0, 1) : sigla.slice(0, 4);
+  const uri = urlOficial(logo);
+  const [falhou, setFalhou] = useState<string | null>(null);
+  if (uri && falhou !== uri) {
+    return (
+      <View style={{
+        width: size, height: size, borderRadius: size / 2, overflow: 'hidden',
+        backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+        borderWidth: 1, borderColor: cor.border,
+      }}>
+        <Image
+          source={{ uri }}
+          accessibilityLabel={`Logo oficial do ${sigla}`}
+          onError={() => setFalhou(uri)}
+          resizeMode="contain"
+          style={{ width: size * 0.74, height: size * 0.74 }}
+        />
+      </View>
+    );
+  }
   return (
     <LinearGradient
       colors={[base, shade(base, -0.18)]}

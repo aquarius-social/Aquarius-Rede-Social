@@ -43,6 +43,8 @@ export interface Partido {
   sigla_atual: string;
   nome_atual: string;
   numero_urna: number | null;
+  /** Logo oficial do partido (curado; a Câmara só tem GIFs 57×47, metade em 404). Nulo = monograma. */
+  foto_url: string | null;
   source: string;
   source_url: string | null;
   synced_at: string;
@@ -348,6 +350,7 @@ export interface FeedPost {
   fonte: string;
   autorId: string | null;
   autorNome: string;
+  autorFoto: string | null;
   autorSigla: string | null;
   autorUf: string | null;
   headline: string;
@@ -376,7 +379,7 @@ export async function destaquesFeed(limite = 24): Promise<FeedPost[]> {
   if (ids.length) {
     const { data: as } = await supabase
       .from('parlamentar_publico')
-      .select('id, nome, partido_sigla_atual, uf_atual')
+      .select('id, nome, foto_url, partido_sigla_atual, uf_atual')
       .in('id', ids);
     for (const a of (as ?? []) as any[]) autores.set(a.id, a);
   }
@@ -400,7 +403,8 @@ export async function destaquesFeed(limite = 24): Promise<FeedPost[]> {
       `${sigla ? ` (${sigla}${uf ? '-' + uf : ''})` : ''}, com ${reais(emp)} empenhados para ${area}${onde} em ${l.ano}.`;
     return {
       id: l.id, fonte: 'Portal da Transparência',
-      autorId: l.autor_profile_id ?? null, autorNome: nome, autorSigla: sigla, autorUf: uf,
+      autorId: l.autor_profile_id ?? null, autorNome: nome, autorFoto: a?.foto_url ?? null,
+      autorSigla: sigla, autorUf: uf,
       headline, body, valorEmpenhado: emp, valorPago: pago,
       area, local, ano: l.ano, codigo: l.codigo_emenda ?? null, syncedAt: l.synced_at ?? null,
     };
@@ -421,7 +425,7 @@ export interface PostEditorial {
   dataFato: string;
   syncedAt: string;
   /** Autoria da proposição (papel 'autoria'), na ordem da fonte. */
-  autores: { id: string; nome: string; sigla: string | null; uf: string | null }[];
+  autores: { id: string; nome: string; foto: string | null; sigla: string | null; uf: string | null }[];
 }
 
 const SELECT_POST = 'id, tipo, titulo, corpo, source, source_url, data_fato, synced_at';
@@ -438,7 +442,7 @@ async function _montarPosts(linhas: any[]): Promise<PostEditorial[]> {
   const info = new Map<string, any>();
   if (perfis.length) {
     const { data } = await supabase.from('parlamentar_publico')
-      .select('id, nome, partido_sigla_atual, uf_atual').in('id', perfis);
+      .select('id, nome, foto_url, partido_sigla_atual, uf_atual').in('id', perfis);
     for (const a of (data ?? []) as any[]) info.set(a.id, a);
   }
   return linhas.map((l) => ({
@@ -447,7 +451,7 @@ async function _montarPosts(linhas: any[]): Promise<PostEditorial[]> {
     sourceUrl: l.source_url, dataFato: l.data_fato, syncedAt: l.synced_at,
     autores: (autoria.get(l.id) ?? []).filter((id) => info.has(id)).map((id) => {
       const a = info.get(id);
-      return { id, nome: a.nome, sigla: a.partido_sigla_atual ?? null, uf: a.uf_atual ?? null };
+      return { id, nome: a.nome, foto: a.foto_url ?? null, sigla: a.partido_sigla_atual ?? null, uf: a.uf_atual ?? null };
     }),
   }));
 }
