@@ -18,8 +18,29 @@ class SelecaoTest(unittest.TestCase):
     def test_texto_principal_vira_post(self):
         for t in ("Aprovado o Substitutivo ao Projeto de Lei nº 6.155, de 2026, adotado pelo relator",
                   "Votação nominal da Proposta de Emenda à Constituição nº 26, de 2026 (2º Turno).",
-                  "Votação nominal da Emenda nº 75 (Substitutivo) ao PLP nº 299/2026, nos termos do parecer"):
+                  "Votação nominal da Emenda nº 75 (Substitutivo) ao PLP nº 299/2026, nos termos do parecer",
+                  # títulos reais: menção a artigo DENTRO da votação do texto
+                  "Aprovado o Substitutivo do Senado Federal ao Projeto de Lei nº 2.720, de 2023, exceto a "
+                  "parte em que suprime parcialmente o artigo primeiro do texto aprovado pela Câmara.",
+                  "Aprovado o Substitutivo do Senado Federal ao Projeto de Lei nº 2.148, de 2015, com exceção do art. 56.",
+                  "Rejeitado o Substitutivo do Senado Federal ao Projeto de Lei nº 1.998-A, de 2020, com exceção do art. 6º",
+                  "Aprovado, em segundo turno, nos termos do § 3º do art. 5º da Constituição Federal, o Projeto de "
+                  "Decreto Legislativo nº 861, de 2017."):
             self.assertTrue(eh_votacao_de_merito(t), t)
+
+    def test_votacao_de_dispositivo_e_procedimento_nao_viram_post(self):
+        """Títulos reais (Câmara e Senado) em que o objeto votado é um dispositivo
+        ou um procedimento — não o texto."""
+        for t in ("Votação do art. 10 do Projeto de Lei da Câmara nº 52, de 2018.",
+                  "Rejeitados os §§ 6º e 7º do art. 6º do Substitutivo do Senado Federal ao Projeto de Lei Complementar nº 11",
+                  "Aprovados a ementa e os artigos 1º, 2º e 3º do Substitutivo do Senado Federal ao PL 1",
+                  "Votação do parágrafo 3º do art. 2º do texto aprovado pelo Senado ao Projeto de Lei nº 1.282, de 2020.",
+                  "Votação da impugnação do art. 32 do Projeto de Lei de Conversão nº 15, de 2020.",
+                  "Rejeitado o Recurso nº 33/2023, contra a apreciação conclusiva das comissões sobre o Projeto de Lei nº 3.905",
+                  "Votação nominal do RQS 988/2023, que solicita calendário especial para a Proposta de Emenda à Constituição nº 45",
+                  "Aprovada a admissibilidade das Emendas de nºs 1 a 26 oferecidas à Proposta de Emenda à Constituição nº 10",
+                  "Aprovada a Minuta de Proposição Legislativa nº 1, de 2020, à Proposta de Emenda à Constituição"):
+            self.assertFalse(eh_votacao_de_merito(t), t)
 
     def test_procedimento_e_destaque_nao_viram_post(self):
         for t in ("Aprovado o Requerimento de Urgência (Art. 155 do RICD). Sim: 318",
