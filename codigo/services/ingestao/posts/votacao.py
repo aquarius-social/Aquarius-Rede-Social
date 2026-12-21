@@ -7,12 +7,13 @@ fica NULA, então todo post passa pela revisão editorial (princípio 5).
 
 Seleção (o que vira post): votação de MÉRITO, em PLENÁRIO, com votos nominais.
   • Plenário: Senado — o `/votacao` só traz plenário. Câmara — a tabela mistura
-    comissões (ex.: 578904-79, CCJC, 35 votos); o órgão vem da API da votação
-    (`siglaOrgao == 'PLEN'`), conferido por quem chama.
+    comissões (ex.: 578904-79, CCJC, 35 votos); o órgão é gravado na ingestão
+    (`votacao.orgao_sigla == 'PLEN'`, 0065), conferido por quem chama.
   • Mérito: o título fala do texto da proposição (projeto, PEC, MP, substitutivo).
     Ficam de fora requerimentos (retirada de pauta, urgência, adiamento),
-    destaques ("Mantido/Suprimido o texto", "matéria destacada", artigo
-    destacado), preferência e emendas avulsas — são dezenas por sessão e só
+    destaques ("Mantido/Suprimido o texto", "matéria destacada", votação de um
+    dispositivo), recursos, impugnações, admissibilidade, preferência e emendas
+    avulsas — são dezenas por sessão e só
     fazem sentido dentro da votação principal.
 """
 
@@ -21,7 +22,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-GERADOR = "modelo:votacao_v2"  # v2: "Ementa:" e turno no título
+GERADOR = "modelo:votacao_v2"  # v2: "Ementa:" e turno no título (filtro não muda o texto)
 
 CAMARA_API = "https://dadosabertos.camara.leg.br/api/v2"
 SENADO_API = "https://legis.senado.leg.br/dadosabertos"
@@ -34,9 +35,21 @@ _TEXTO_PRINCIPAL = re.compile(
     r"projeto de resolu)", re.IGNORECASE)
 
 _PROCEDIMENTO = re.compile(
-    r"(requerimento|prefer[êe]ncia|mantido o texto|suprimido o texto|mat[ée]ria destacada|"
-    r"\bdestacad[oa]s?\b|emendas? de plen[áa]rio|\bart\.\s*\d|\bartigo\b|"
-    r"emendas?, subemenda e adequa)", re.IGNORECASE)
+    r"(requerimento|\brqs\b|prefer[êe]ncia|mantido o texto|suprimido o texto|"
+    r"mat[ée]ria destacada|\bdestacad[oa]s?\b|emendas? de plen[áa]rio|"
+    r"emendas?, subemenda e adequa|\brecurso\b|impugna[çc][ãa]o|admissibilidade|minuta)",
+    re.IGNORECASE)
+
+# Votação de UM DISPOSITIVO (destaque de artigo, parágrafo, inciso…): o objeto
+# votado é o dispositivo, não o texto. Só conta quando o dispositivo é o objeto
+# do verbo ("Votação do art. 10…", "Rejeitados os §§ 6º e 7º…"). Menção a artigo
+# dentro da votação do texto ("Aprovado o Substitutivo…, exceto a parte em que
+# suprime o artigo primeiro", "nos termos do § 3º do art. 5º da CF") NÃO exclui:
+# a v2 excluía qualquer "artigo" e perdeu o PL 2.720/2023 (Câmara, 410 × 19).
+_DISPOSITIVO = re.compile(
+    r"\b(?:vota[çc][ãa]o(?:\s+nominal)?|aprovad[oa]s?|rejeitad[oa]s?)\s+(?:d?[oa]s?\s+)?"
+    r"(?:§|arts?\.|artigos?\b|par[áa]grafos?\b|incisos?\b|caput\b|al[íi]neas?\b|ementa\b)",
+    re.IGNORECASE)
 
 # Emenda avulsa ("Emenda nº 40 ao PLP…"); a emenda SUBSTITUTIVA é o texto todo.
 _EMENDA_AVULSA = re.compile(r"\bemendas?\s+n[ºo°]?\s*\d+(?!\d)(?!\s*\(substitutivo\))", re.IGNORECASE)
@@ -64,7 +77,7 @@ PAPEL_DO_VOTO = {"sim": "votou_a_favor", "nao": "votou_contra", "abstencao": "ab
 def eh_votacao_de_merito(titulo: str | None) -> bool:
     """Título oficial da votação → é a votação do texto principal?"""
     t = (titulo or "").strip()
-    if not t or _PROCEDIMENTO.search(t) or _EMENDA_AVULSA.search(t):
+    if not t or _PROCEDIMENTO.search(t) or _DISPOSITIVO.search(t) or _EMENDA_AVULSA.search(t):
         return False
     return bool(_TEXTO_PRINCIPAL.search(t))
 
